@@ -7,6 +7,8 @@
 declare(strict_types=1);
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+ini_set('display_errors', '0');
 
 $cfg = __DIR__ . '/config.php';
 if (file_exists($cfg)) { http_response_code(404); echo 'El sistema ya está configurado.'; exit; }
@@ -22,6 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $ka = (string)($_POST['ka'] ?? ''); $kt = (string)($_POST['kt'] ?? '');
     if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $db) || !preg_match('/^[A-Za-z0-9_]{1,64}$/', $us) || $pw === '') {
         $err = 'Completá los tres datos de la base.';
+    } elseif ($prefijo && (strpos($db, $prefijo . '_') !== 0 || strpos($us, $prefijo . '_') !== 0)) {
+        $err = 'La base y el usuario tienen que ser de esta cuenta (empiezan con ' . $prefijo . '_).';
     } elseif (mb_strlen($ka) < 8 || mb_strlen($kt) < 8) {
         $err = 'Las claves de admin y de Tesorera tienen que tener al menos 8 caracteres.';
     } else {

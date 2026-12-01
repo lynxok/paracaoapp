@@ -57,6 +57,20 @@ hPanel → **Bases de datos** → **phpMyAdmin**. Tablas:
 En el modo de prueba, entrá como Tesorera → Plano → **Respaldo** → **Copiar respaldo**. En el sitio de Hostinger, entrá como Tesorera → **Pegar respaldo** → **Cargar respaldo**.
 
 ## Seguridad
-- Las claves de consulta (`número + paracao`) son fáciles de adivinar: cualquiera que sepa un número de lote puede ver el plano, los nombres y el balance general. No muestran las deudas de otros.
-- Cambiá la clave de la tesorería desde **Balance y saldos → Cambiar mi clave**.
+Protecciones incluidas:
+- Claves de administradores guardadas cifradas (bcrypt); `config.php` bloqueado desde la web.
+- Bloqueo de 15 minutos tras 8 ingresos fallidos desde la misma conexión.
+- Sesión que se cierra sola tras 4 horas sin uso; cookie segura (HttpOnly, Secure, SameSite=Strict).
+- Protección contra pedidos de otros sitios (CSRF): solo se aceptan pedidos de la propia página.
+- Los vecinos solo leen; todo cambio exige usuario administrador, validado en el servidor.
+- Los vecinos no reciben los pagos ni las notas de otros lotes.
+- Cada vecino puede cambiar su clave inicial; la tesorería puede restablecerla desde el lote.
+- Registro de actividad (Balance y saldos → Actividad): ingresos, fallidos, pagos, borrados, cambios.
+- Encabezados de seguridad (HTTPS obligatorio, CSP, anti-iframe) y errores internos ocultos.
+- `setup.php` solo acepta bases de esta cuenta de Hostinger y se desactiva después de usarse.
+
+Recomendaciones:
 - Mantené este repositorio **privado**.
+- Pediles a los vecinos que cambien la clave inicial (`número + paracao`), que es fácil de adivinar.
+- Usá claves largas para `admin` y `Tesorera`.
+- Hacé un "Copiar respaldo" cada tanto y guardalo fuera del sistema.

@@ -250,7 +250,7 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
           <small class="note">Con estos dos datos se calcula cuánto debe o tiene a favor cada vecino que aporta.</small>
         </div>
         <div data-con id="cuotaTxt"></div>
-        <div data-adm data-api style="margin-top:18px">
+        <div data-api style="margin-top:18px">
           <h2 style="font-size:18px">Cambiar mi clave</h2>
           <label for="k1">Clave actual</label><input id="k1" type="password" autocomplete="current-password">
           <label for="k2">Clave nueva (mínimo 8 caracteres)</label><input id="k2" type="password" autocomplete="new-password">
@@ -266,6 +266,10 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
         <h2>Tu cuenta</h2>
         <div id="mine"></div>
       </div>
+    </div>
+    <div class="box" data-adm data-api>
+      <div class="hd"><h2>Actividad</h2><span class="sub">Ingresos, cambios y borrados de los últimos días</span></div>
+      <div class="scroll"><table class="stack" id="au"></table></div>
     </div>
   </section>
 </div>
@@ -511,8 +515,16 @@ function showDet(mode){
       <label for="fv">Vecinos (uno por línea)</label><textarea id="fv">${esc(d.vecinos)}</textarea>
       <label for="fn">Nota interna</label><input id="fn" value="${esc(d.nota)}" placeholder="Ej: pagó hasta noviembre">
       <div class="hint" id="fmsg" role="status"></div>
-      <div class="row"><button type="button" id="cn">Cancelar</button><button type="button" class="pri" id="gd">Guardar</button></div>`;
+      <div class="row"><button type="button" id="cn">Cancelar</button><button type="button" class="pri" id="gd">Guardar</button></div>
+      ${MODE==='api' ? `<div class="row"><button type="button" id="rk">Restablecer clave del vecino</button></div><small class="note">Vuelve a la clave inicial: ${sel}paracao.</small>` : ''}`;
     $('cn').onclick = () => showDet();
+    if ($('rk')) $('rk').onclick = async () => {
+      const b = $('rk');
+      if (!b.classList.contains('warn')) { b.classList.add('warn'); b.style.background='var(--x)'; b.style.color='#fff'; b.textContent = '¿Seguro? Tocá de nuevo'; return; }
+      b.disabled = true;
+      try { await call('clave_reset', { lote:sel }); $('fmsg').textContent = 'Clave restablecida.'; b.hidden = true; }
+      catch(e){ $('fmsg').textContent = e.message; b.disabled = false; }
+    };
     $('gd').onclick = async () => { if (await act('lote_save', { n:sel, st:$('fs').value, vecinos:$('fv').value, nota:$('fn').value }, $('fmsg'), $('gd'))) showDet(); };
     $('fv').focus();
   } else {
@@ -653,6 +665,17 @@ $('kb').onclick = async () => {
 
 function refresh(){ drawMap(); stats(); showDet(); renderPagos(); renderGastos(); renderBalance(); }
 
+async function loadAudit(){
+  if (!isAdmin() || MODE !== 'api') return;
+  const N = { ingreso:'Ingresó', salida:'Salió', ingreso_fallido:'Ingreso fallido', lote_editado:'Editó lote', pago_registrado:'Registró pago', pago_borrado:'Borró pago', gasto_cargado:'Cargó gasto', gasto_borrado:'Borró gasto', config:'Cambió la cuota', respaldo_cargado:'Cargó respaldo', clave_cambiada:'Cambió su clave', clave_restablecida:'Restableció clave' };
+  try {
+    const { items } = await call('auditoria');
+    $('au').innerHTML = items.length ? `<thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th><th>IP</th></tr></thead><tbody>${
+      items.map(r=>`<tr><td style="white-space:nowrap">${esc(r.fecha.slice(8,10)+'/'+r.fecha.slice(5,7)+' '+r.fecha.slice(11,16))}</td><td>${esc(r.usuario||'—')}</td><td class="${r.accion.includes('fallido')||r.accion.includes('borrad')?'neg':''}">${esc(N[r.accion]||r.accion)}</td><td>${esc(r.detalle||'')}</td><td class="sub">${esc(r.ip||'')}</td></tr>`).join('')
+    }</tbody>` : '<tbody><tr><td class="empty">Sin actividad registrada.</td></tr></tbody>';
+  } catch(e){ $('au').innerHTML = `<tbody><tr><td class="empty">${esc(e.message)}</td></tr></tbody>`; }
+}
+
 /* ===== Pestañas ===== */
 const VIEWS = ['plano','pagos','gastos','balance'];
 function go(v){
@@ -660,6 +683,7 @@ function go(v){
   VIEWS.forEach(x => $('v-'+x).hidden = x!==v);
   $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.v===v));
   try { if (location.hash !== '#'+v) history.replaceState(null,'','#'+v); } catch(e){}
+  if (v === 'balance') loadAudit();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
 addEventListener('hashchange', () => go(location.hash.slice(1)));
@@ -673,6 +697,7 @@ function enter(){
   $('who').classList.toggle('adm', isAdmin());
   document.querySelectorAll('[data-adm]').forEach(el => el.hidden = !isAdmin() || (el.hasAttribute('data-api') && MODE!=='api'));
   document.querySelectorAll('[data-con]').forEach(el => el.hidden = isAdmin());
+  document.querySelectorAll('[data-api]:not([data-adm])').forEach(el => el.hidden = MODE !== 'api');
   if (!isAdmin() && U.lote) sel = U.lote;
   resetPF(); refresh(); go(location.hash.slice(1));
 }
