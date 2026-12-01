@@ -39,6 +39,9 @@ header('Referrer-Policy: no-referrer');
 function out($data, int $code = 200): void { http_response_code($code); echo json_encode($data, JSON_UNESCAPED_UNICODE); exit; }
 function fail(string $msg, int $code = 400): void { out(['error' => $msg], $code); }
 
+/* ---------- Tarea programada (cron.php) ---------- */
+if (PHP_SAPI === 'cli') { if (defined('SERENO_CRON')) cronRecordatorios(); exit; }
+
 /* ---------- Sesión ---------- */
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 const INACTIVIDAD = 4 * 3600; // la sesión se cierra sola tras 4 horas sin uso
@@ -82,6 +85,8 @@ function migrate(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS gastos (id VARCHAR(24) PRIMARY KEY, fecha DATE NOT NULL, concepto VARCHAR(255) NOT NULL, cat VARCHAR(60), monto DECIMAL(12,2) NOT NULL, creado_por VARCHAR(60), creado VARCHAR(19))");
     $pdo->exec("CREATE TABLE IF NOT EXISTS config (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255))");
     $pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (usuario VARCHAR(60) PRIMARY KEY, hash VARCHAR(255) NOT NULL, rol VARCHAR(10) NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS envios (id VARCHAR(24) PRIMARY KEY, fecha VARCHAR(19) NOT NULL, lote INT, email VARCHAR(190), tipo VARCHAR(20) NOT NULL, ok INT NOT NULL, detalle VARCHAR(255))");
+    try { $pdo->query('SELECT email FROM lotes LIMIT 1'); } catch (Throwable $e) { $pdo->exec('ALTER TABLE lotes ADD COLUMN email VARCHAR(190)'); }
     $pdo->exec("CREATE TABLE IF NOT EXISTS intentos (ip VARCHAR(64) PRIMARY KEY, n INT NOT NULL, desde INT NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS auditoria (id VARCHAR(24) PRIMARY KEY, fecha VARCHAR(19) NOT NULL, usuario VARCHAR(60), ip VARCHAR(64), accion VARCHAR(40) NOT NULL, detalle VARCHAR(255))");
 
@@ -135,13 +140,78 @@ function claveLoteOk(int $n, string $pwd): bool {
 function yo(): ?array { return $_SESSION['user'] ?? null; }
 function soloAdmin(): void { $u = yo(); if (!$u) fail('Tenés que ingresar.', 401); if ($u['rol'] !== 'admin') fail('Solo la tesorería puede hacer cambios.', 403); }
 
+/* ---------- Correo ---------- */
+function cfgGet(string $k, string $def = ''): string { $st = db()->prepare('SELECT v FROM config WHERE k = ?'); $st->execute([$k]); $v = $st->fetchColumn(); return $v === false ? $def : (string)$v; }
+function cfgSet(string $k, string $v): void { db()->prepare('REPLACE INTO config (k, v) VALUES (?,?)')->execute([$k, $v]); }
+function esCorreo($v): bool { return is_string($v) && strlen($v) <= 190 && !preg_match('/[\r\n]/', $v) && filter_var($v, FILTER_VALIDATE_EMAIL) !== false; }
+function remitente(): string { $r = cfgGet('remitente'); return esCorreo($r) ? $r : 'sereno@lnx.com.ar'; }
+function plata(float $n): string { return '$' . number_format($n, 0, ',', '.'); }
+function nombreMes(string $m): string { $n = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']; return $n[(int)substr($m, 5, 2) - 1] . ' ' . substr($m, 0, 4); }
+function saludo(string $vecinos): string { $p = trim(explode("\n", trim($vecinos))[0]); return $p !== '' ? $p : 'vecino/a'; }
+function urlSitio(): string { return cfgGet('url', ''); }
+
+function enviarCorreo(string $to, string $asunto, string $texto, string $tipo, int $lote = 0): bool {
+    if (!esCorreo($to)) return false;
+    $from = remitente();
+    $h = 'From: =?UTF-8?B?' . base64_encode('Tesorería Altos del Paracao') . "?= <$from>\r\n"
+       . "Reply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n";
+    $texto .= "\n\n--\nTesorería Altos del Paracao\n" . (urlSitio() ? urlSitio() . "\n" : '');
+    $ok = @mail($to, mb_encode_mimeheader($asunto, 'UTF-8', 'B'), $texto, $h, '-f' . $from);
+    db()->prepare('INSERT INTO envios (id, fecha, lote, email, tipo, ok, detalle) VALUES (?,?,?,?,?,?,?)')
+        ->execute([uid(), ahora(), $lote ?: null, $to, $tipo, $ok ? 1 : 0, mb_substr($asunto, 0, 255)]);
+    return $ok;
+}
+
+/* Lotes que aportan y deben meses, con su correo */
+function deudores(): array {
+    $cuota = (float)cfgGet('cuota', '0'); $ini = cfgGet('inicio', date('Y-m')); $hoy = date('Y-m');
+    if ($cuota <= 0 || !esMes($ini) || $ini > $hoy) return [];
+    $meses = []; for ($m = $ini; $m <= $hoy && count($meses) < 600; $m = addMes($m, 1)) $meses[] = $m;
+    $pag = []; $tot = [];
+    foreach (db()->query('SELECT lote, mes, monto FROM pagos') as $r) { $pag[(int)$r['lote']][$r['mes']] = true; $tot[(int)$r['lote']] = ($tot[(int)$r['lote']] ?? 0) + (float)$r['monto']; }
+    $out = [];
+    foreach (db()->query("SELECT n, vecinos, email FROM lotes WHERE st = 'si' ORDER BY n") as $r) {
+        $n = (int)$r['n']; $deuda = count($meses) * $cuota - ($tot[$n] ?? 0);
+        $adeuda = array_values(array_filter($meses, fn($m) => empty($pag[$n][$m])));
+        if ($deuda > 0 && $adeuda) $out[] = ['lote' => $n, 'vecinos' => (string)$r['vecinos'], 'email' => (string)$r['email'], 'meses' => $adeuda, 'monto' => $deuda];
+    }
+    return $out;
+}
+function textoRecordatorio(array $d): string {
+    $k = count($d['meses']);
+    return "Hola " . saludo($d['vecinos']) . ":\n\n"
+        . "Te escribimos de la tesorería del barrio Altos del Paracao por el aporte al sereno del lote {$d['lote']}.\n\n"
+        . "Según nuestros registros " . ($k === 1 ? 'queda pendiente 1 mes' : "quedan pendientes $k meses") . ": " . implode(', ', array_map('nombreMes', $d['meses'])) . ".\n"
+        . "Total pendiente: " . plata($d['monto']) . " (cuota mensual " . plata((float)cfgGet('cuota', '0')) . ").\n\n"
+        . "Si ya pagaste, respondé este correo y lo corregimos.\n"
+        . (urlSitio() ? "Podés ver tu cuenta en " . urlSitio() . " (usuario: {$d['lote']}).\n" : '')
+        . "\n¡Gracias por cuidar el barrio!";
+}
+function recienteEnviado(int $lote, int $dias): bool {
+    $st = db()->prepare("SELECT COUNT(*) FROM envios WHERE lote = ? AND tipo IN ('recordatorio','automatico') AND ok = 1 AND fecha >= ?");
+    $st->execute([$lote, date('Y-m-d H:i:s', time() - $dias * 86400)]);
+    return (int)$st->fetchColumn() > 0;
+}
+function cronRecordatorios(): void {
+    $dia = (int)cfgGet('dia_auto', '0');
+    if ($dia < 1 || (int)date('j') < $dia || cfgGet('ultimo_auto') === date('Y-m')) return;
+    $n = 0;
+    foreach (deudores() as $d) {
+        if (!esCorreo($d['email']) || recienteEnviado($d['lote'], 20)) continue;
+        if (enviarCorreo($d['email'], "Recordatorio: aporte al sereno · lote {$d['lote']}", textoRecordatorio($d), 'automatico', $d['lote'])) $n++;
+        usleep(300000);
+    }
+    cfgSet('ultimo_auto', date('Y-m'));
+    registrar('recordatorio_auto', "$n correos enviados");
+}
+
 /* ---------- Estado completo (filtrado según el usuario) ---------- */
 function estado(array $u): array {
     $pdo = db();
     $lotes = [];
-    foreach ($pdo->query('SELECT n, st, vecinos, nota FROM lotes ORDER BY n') as $r) {
+    foreach ($pdo->query('SELECT n, st, vecinos, nota, email FROM lotes ORDER BY n') as $r) {
         $propio = $u['rol'] === 'admin' || (int)$r['n'] === (int)$u['lote'];
-        $lotes[(int)$r['n']] = ['st' => $r['st'], 'vecinos' => (string)$r['vecinos'], 'nota' => $propio ? (string)$r['nota'] : ''];
+        $lotes[(int)$r['n']] = ['st' => $r['st'], 'vecinos' => (string)$r['vecinos'], 'nota' => $propio ? (string)$r['nota'] : '', 'email' => $propio ? (string)$r['email'] : ''];
     }
     $pagos = [];
     foreach ($pdo->query('SELECT id, lote, mes, fecha, monto, nota FROM pagos ORDER BY fecha, lote') as $r) {
@@ -159,6 +229,7 @@ function estado(array $u): array {
         if ($r['k'] === 'cuota') $cfg['cuota'] = (float)$r['v'];
         if ($r['k'] === 'inicio' && esMes($r['v'])) $cfg['inicio'] = $r['v'];
     }
+    if ($u['rol'] === 'admin') $cfg += ['remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto')];
     return ['lotes' => $lotes, 'pagos' => $pagos, 'gastos' => $gastos, 'cfg' => $cfg];
 }
 
@@ -186,7 +257,11 @@ switch ($a) {
         db()->prepare('DELETE FROM intentos WHERE ip = ?')->execute([ip()]);
         session_regenerate_id(true);
         $_SESSION = ['user' => $user, 't' => time()];
-        if ($user['rol'] === 'admin') registrar('ingreso');
+        if ($user['rol'] === 'admin') {
+            registrar('ingreso');
+            $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+            if (preg_match('/^[a-z0-9.-]+(:\d+)?$/i', $_SERVER['HTTP_HOST'] ?? '')) cfgSet('url', ($GLOBALS['https'] ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . $dir . '/');
+        }
         out(['user' => $user]);
 
     case 'logout':
@@ -202,8 +277,10 @@ switch ($a) {
     case 'lote_save':
         soloAdmin();
         if (!esLote($in['n'] ?? null) || !in_array($in['st'] ?? '', ESTADOS, true)) fail('Datos del lote no válidos.');
-        db()->prepare('REPLACE INTO lotes (n, st, vecinos, nota, actualizado) VALUES (?,?,?,?,?)')
-            ->execute([(int)$in['n'], $in['st'], txt($in['vecinos'] ?? '', 2000), txt($in['nota'] ?? '', 500), ahora()]);
+        $mail = trim((string)($in['email'] ?? ''));
+        if ($mail !== '' && !esCorreo($mail)) fail('El correo no es válido.');
+        db()->prepare('REPLACE INTO lotes (n, st, vecinos, nota, email, actualizado) VALUES (?,?,?,?,?,?)')
+            ->execute([(int)$in['n'], $in['st'], txt($in['vecinos'] ?? '', 2000), txt($in['nota'] ?? '', 500), $mail, ahora()]);
         registrar('lote_editado', 'Lote ' . (int)$in['n'] . ' → ' . $in['st']);
         out(estado(yo()));
 
@@ -221,6 +298,15 @@ switch ($a) {
         $pdo->prepare("UPDATE lotes SET st = 'si', actualizado = ? WHERE n = ? AND st <> 'si'")->execute([ahora(), (int)$n]);
         $pdo->commit();
         registrar('pago_registrado', "Lote $n · $k mes(es) desde $mes · $" . number_format($monto * $k, 0, ',', '.'));
+        if (cfgGet('aviso_pago', '1') === '1') {
+            $st = db()->prepare('SELECT vecinos, email FROM lotes WHERE n = ?'); $st->execute([(int)$n]); $l = $st->fetch();
+            if ($l && esCorreo((string)$l['email'])) {
+                $ms = []; for ($i = 0; $i < $k; $i++) $ms[] = nombreMes(addMes($mes, $i));
+                enviarCorreo((string)$l['email'], "Recibimos tu pago · lote $n",
+                    "Hola " . saludo((string)$l['vecinos']) . ":\n\nRegistramos tu pago del aporte al sereno del lote $n.\n\n"
+                    . "Meses: " . implode(', ', $ms) . "\nTotal: " . plata($monto * $k) . "\nFecha de cobro: " . date('d/m/Y', strtotime($fecha)) . "\n\n¡Gracias!", 'aviso_pago', (int)$n);
+            }
+        }
         out(estado(yo()));
 
     case 'pago_del':
@@ -259,10 +345,11 @@ switch ($a) {
         $lotes = $in['lotes'] ?? null; $caja = $in['caja'] ?? [];
         if (!is_array($lotes)) fail('El respaldo no es válido.');
         $pdo = db(); $pdo->beginTransaction();
-        $sl = $pdo->prepare('REPLACE INTO lotes (n, st, vecinos, nota, actualizado) VALUES (?,?,?,?,?)');
+        $sl = $pdo->prepare('UPDATE lotes SET st = ?, vecinos = ?, nota = ?, email = ?, actualizado = ? WHERE n = ?');
         foreach ($lotes as $n => $l) {
             if (!esLote($n) || !is_array($l)) continue;
-            $sl->execute([(int)$n, in_array($l['st'] ?? '', ESTADOS, true) ? $l['st'] : 'nd', txt($l['vecinos'] ?? '', 2000), txt($l['nota'] ?? '', 500), ahora()]);
+            $mail = trim((string)($l['email'] ?? ''));
+            $sl->execute([in_array($l['st'] ?? '', ESTADOS, true) ? $l['st'] : 'nd', txt($l['vecinos'] ?? '', 2000), txt($l['nota'] ?? '', 500), esCorreo($mail) ? $mail : '', ahora(), (int)$n]);
         }
         if (isset($caja['pagos']) && is_array($caja['pagos'])) {
             $pdo->exec('DELETE FROM pagos');
@@ -311,6 +398,49 @@ switch ($a) {
         db()->prepare("DELETE FROM usuarios WHERE usuario = ? AND rol = 'consulta'")->execute([(string)(int)$in['lote']]);
         registrar('clave_restablecida', 'Lote ' . (int)$in['lote']);
         out(['ok' => true]);
+
+    case 'mi_correo':
+        $u = yo(); if (!$u) fail('Tenés que ingresar.', 401);
+        if ($u['rol'] !== 'consulta' || !$u['lote']) fail('Solo para vecinos.', 403);
+        $mail = trim((string)($in['email'] ?? ''));
+        if ($mail !== '' && !esCorreo($mail)) fail('El correo no es válido.');
+        db()->prepare('UPDATE lotes SET email = ?, actualizado = ? WHERE n = ?')->execute([$mail, ahora(), (int)$u['lote']]);
+        registrar('correo_vecino', $mail === '' ? 'Borró su correo' : 'Cargó su correo');
+        out(estado($u));
+
+    case 'correo_cfg':
+        soloAdmin();
+        if (isset($in['remitente'])) { if (!esCorreo($in['remitente'])) fail('El correo remitente no es válido.'); cfgSet('remitente', (string)$in['remitente']); }
+        if (isset($in['dia_auto'])) cfgSet('dia_auto', (string)max(0, min(28, (int)$in['dia_auto'])));
+        if (isset($in['aviso_pago'])) cfgSet('aviso_pago', $in['aviso_pago'] ? '1' : '0');
+        registrar('config_correo', json_encode(array_intersect_key($in, ['remitente' => 1, 'dia_auto' => 1, 'aviso_pago' => 1])));
+        out(estado(yo()));
+
+    case 'correo_prueba':
+        soloAdmin();
+        $to = trim((string)($in['to'] ?? ''));
+        if (!esCorreo($to)) fail('Poné un correo válido.');
+        $ok = enviarCorreo($to, 'Prueba del sistema del sereno', "Este es un correo de prueba del sistema del sereno de Altos del Paracao.\nSi lo recibiste, los recordatorios funcionan.", 'prueba');
+        out(['ok' => $ok, 'msg' => $ok ? "Correo de prueba enviado a $to. Revisá la bandeja (y spam)." : 'El servidor no pudo enviar el correo.']);
+
+    case 'recordatorios':
+        soloAdmin();
+        $env = db()->query('SELECT fecha, lote, email, tipo, ok FROM envios ORDER BY fecha DESC LIMIT 60')->fetchAll();
+        $ds = array_map(fn($d) => $d + ['reciente' => recienteEnviado($d['lote'], 1)], deudores());
+        out(['deudores' => $ds, 'envios' => $env]);
+
+    case 'recordatorio_enviar':
+        soloAdmin();
+        $pedidos = array_map('intval', is_array($in['lotes'] ?? null) ? array_slice($in['lotes'], 0, 200) : []);
+        $ok = 0; $mal = 0; $salt = 0;
+        foreach (deudores() as $d) {
+            if (!in_array($d['lote'], $pedidos, true) || !esCorreo($d['email'])) continue;
+            if (recienteEnviado($d['lote'], 1)) { $salt++; continue; } // evita mandar dos veces el mismo día
+            enviarCorreo($d['email'], "Recordatorio: aporte al sereno · lote {$d['lote']}", textoRecordatorio($d), 'recordatorio', $d['lote']) ? $ok++ : $mal++;
+            usleep(250000);
+        }
+        registrar('recordatorios', "$ok enviados" . ($mal ? ", $mal fallidos" : '') . ($salt ? ", $salt ya avisados hoy" : ''));
+        out(['ok' => $ok, 'fallidos' => $mal, 'salteados' => $salt]);
 
     case 'auditoria':
         soloAdmin();

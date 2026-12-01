@@ -5,6 +5,9 @@
 <FilesMatch "\.(sqlite|log|bak|sql|md)$">
   Require all denied
 </FilesMatch>
+<Files "cron.php">
+  Require all denied
+</Files>
 RedirectMatch 404 /\.git
 
 Options -Indexes

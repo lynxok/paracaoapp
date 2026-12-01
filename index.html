@@ -125,6 +125,8 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
 .mb .in{background:var(--siLine)}.mb .out{background:var(--noLine)}
 .chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin:0}.chk input[type=checkbox]{width:20px;min-height:20px}
 .scroll{overflow-x:auto}
+.ckrow td:first-child{width:36px}.ckrow input{width:20px;min-height:20px}
+.mailgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px}
 @media(max-width:1250px){main{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}}
 @media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){header h1{font-size:21px}.card{padding:24px}.card h1{font-size:32px}
@@ -265,7 +267,33 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
       <div class="box" data-con>
         <h2>Tu cuenta</h2>
         <div id="mine"></div>
+        <div data-api>
+          <label for="me1">Tu correo para avisos y recordatorios</label>
+          <input id="me1" type="email" placeholder="tu@correo.com" autocomplete="email">
+          <div class="row"><button type="button" id="me2">Guardar correo</button></div>
+          <div class="hint" id="me3" role="status"></div>
+        </div>
       </div>
+    </div>
+    <div class="box" data-adm data-api id="mailbox">
+      <div class="hd"><h2>Recordatorios por correo</h2><span class="sub">Solo a lotes que aportan, deben meses y tienen correo cargado</span></div>
+      <div class="mailgrid">
+        <div><label for="mr">Remitente</label><input id="mr" type="email"></div>
+        <div><label for="md">Envío automático</label><select id="md"><option value="0">Desactivado</option></select></div>
+        <div><label class="chk" for="mp" style="margin-top:42px"><input id="mp" type="checkbox"> Avisar al vecino cuando se registra su pago</label></div>
+      </div>
+      <div class="row" style="max-width:420px"><button type="button" id="ms">Guardar configuración</button></div>
+      <div class="hint" id="mm" role="status"></div>
+      <div class="mailgrid" style="margin-top:10px">
+        <div><label for="mt">Probar envío a</label><input id="mt" type="email" placeholder="tu@correo.com"></div>
+        <div style="align-self:end"><button type="button" id="mtb" style="width:100%">Enviar correo de prueba</button></div>
+      </div>
+      <h2 style="font-size:18px;margin-top:22px">Para enviar ahora</h2>
+      <div id="rsum" class="sub"></div>
+      <div class="scroll"><table class="stack" id="rt"></table></div>
+      <div class="row" style="max-width:420px"><button type="button" class="pri" id="rs">Enviar recordatorios</button></div>
+      <div class="hint" id="rmsg" role="status"></div>
+      <details style="margin-top:14px"><summary class="sub" style="cursor:pointer">Últimos envíos</summary><div class="scroll"><table class="stack" id="et"></table></div></details>
     </div>
     <div class="box" data-adm data-api>
       <div class="hd"><h2>Actividad</h2><span class="sub">Ingresos, cambios y borrados de los últimos días</span></div>
@@ -366,7 +394,7 @@ const DEMO = { user:'demo', pass:'demo' }; /* administrador del modo de prueba (
       })();
       case 'logout': sput(null); return { ok:true };
       case 'state': if (!u) err('Tenés que ingresar.',401); return view(db,u);
-      case 'lote_save': need(); if (!db.lotes[b.n] || !LBL[b.st]) err('Datos del lote no válidos.'); db.lotes[b.n] = { st:b.st, vecinos:String(b.vecinos||'').slice(0,2000), nota:String(b.nota||'').slice(0,500) }; break;
+      case 'lote_save': need(); if (!db.lotes[b.n] || !LBL[b.st]) err('Datos del lote no válidos.'); db.lotes[b.n] = { st:b.st, vecinos:String(b.vecinos||'').slice(0,2000), nota:String(b.nota||'').slice(0,500), email:String(b.email||'').slice(0,190) }; break;
       case 'pago_add': {
         need(); const k = Math.max(1,Math.min(12,+b.k||1));
         if (!db.lotes[b.lote]) err('Revisá el número de lote.'); if (!isM(b.mes)) err('Elegí de qué mes es el pago.');
@@ -513,6 +541,7 @@ function showDet(mode){
     box.innerHTML = `<h2>Lote ${sel}</h2>
       <label for="fs">Estado</label><select id="fs">${Object.keys(LBL).map(k=>`<option value="${k}"${k===d.st?' selected':''}>${LBL[k]}</option>`).join('')}</select>
       <label for="fv">Vecinos (uno por línea)</label><textarea id="fv">${esc(d.vecinos)}</textarea>
+      <label for="fe">Correo para avisos</label><input id="fe" type="email" value="${esc(d.email||'')}" placeholder="vecino@ejemplo.com" autocomplete="off">
       <label for="fn">Nota interna</label><input id="fn" value="${esc(d.nota)}" placeholder="Ej: pagó hasta noviembre">
       <div class="hint" id="fmsg" role="status"></div>
       <div class="row"><button type="button" id="cn">Cancelar</button><button type="button" class="pri" id="gd">Guardar</button></div>
@@ -525,12 +554,13 @@ function showDet(mode){
       try { await call('clave_reset', { lote:sel }); $('fmsg').textContent = 'Clave restablecida.'; b.hidden = true; }
       catch(e){ $('fmsg').textContent = e.message; b.disabled = false; }
     };
-    $('gd').onclick = async () => { if (await act('lote_save', { n:sel, st:$('fs').value, vecinos:$('fv').value, nota:$('fn').value }, $('fmsg'), $('gd'))) showDet(); };
+    $('gd').onclick = async () => { if (await act('lote_save', { n:sel, st:$('fs').value, vecinos:$('fv').value, nota:$('fn').value, email:$('fe').value.trim() }, $('fmsg'), $('gd'))) showDet(); };
     $('fv').focus();
   } else {
     box.innerHTML = `<h2>Lote ${sel}</h2><span class="tag ${d.st}">${LBL[d.st]}</span>${mine}
       ${ppl.length ? `<ul class="ppl">${ppl.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>` : '<p class="empty">Todavía no hay vecinos cargados.</p>'}
       ${d.nota ? `<small class="note">${esc(d.nota)}</small>` : ''}
+      ${d.email ? `<small class="note">✉ ${esc(d.email)}</small>` : ''}
       ${lastMsg ? `<div class="hint ok" role="status" style="font-weight:800">${esc(lastMsg)}</div>` : ''}
       ${lotCaja(sel)}
       ${isAdmin() ? `<div class="row"><button type="button" class="pri" id="rp">Registrar pago</button><button type="button" id="ed">Editar lote</button></div>` : ''}`;
@@ -641,6 +671,7 @@ function renderBalance(){
 
   $('cq').value = S.cfg.cuota || ''; $('ci').value = S.cfg.inicio;
   $('cuotaTxt').innerHTML = S.cfg.cuota ? `<div class="big" style="font-size:34px">${money(S.cfg.cuota)}</div><div class="sub">por mes y por lote, desde ${mLab(S.cfg.inicio)}</div>` : '<p class="empty">La tesorería todavía no cargó la cuota.</p>';
+  if (U && U.lote && document.activeElement !== $('me1')) $('me1').value = S.lotes[U.lote]?.email || '';
   if (U && U.lote) $('mine').innerHTML = `<p class="sub">Lote ${U.lote}${vec(U.lote) ? ' · '+esc(vec(U.lote)) : ''}</p>${lotCaja(U.lote) || '<p class="empty">Tu lote no tiene pagos registrados.</p>'}`;
 
   if (!isAdmin()) return;
@@ -676,6 +707,49 @@ async function loadAudit(){
   } catch(e){ $('au').innerHTML = `<tbody><tr><td class="empty">${esc(e.message)}</td></tr></tbody>`; }
 }
 
+/* ===== Correos ===== */
+$('md').innerHTML += range(1,28).map(i=>`<option value="${i}">El día ${i} de cada mes</option>`).join('');
+let R = { deudores:[], envios:[] };
+async function loadMail(){
+  if (!isAdmin() || MODE !== 'api') return;
+  $('mr').value = S.cfg.remitente || ''; $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago;
+  try { R = await call('recordatorios'); } catch(e){ $('rsum').textContent = e.message; return; }
+  const con = R.deudores.filter(d=>d.email), sin = R.deudores.filter(d=>!d.email);
+  $('rsum').innerHTML = !S.cfg.cuota ? 'Primero cargá la cuota mensual.' :
+    !R.deudores.length ? 'Nadie debe meses. ¡No hay recordatorios para enviar!' :
+    `${R.deudores.length} lotes deben meses: <b>${con.length}</b> con correo${sin.length ? ` y ${sin.length} sin correo (lotes ${sin.slice(0,15).map(d=>d.lote).join(', ')}${sin.length>15?'…':''}) — cargalo en "Editar lote"` : ''}.`;
+  $('rt').innerHTML = con.length ? `<thead><tr><th></th><th>Lote</th><th>Vecinos</th><th>Correo</th><th>Meses</th><th class="num">Debe</th></tr></thead><tbody>${
+    con.map(d=>`<tr class="ckrow"><td><input type="checkbox" data-l="${d.lote}" ${d.reciente?'':'checked'} aria-label="Enviar al lote ${d.lote}"></td><td>${d.lote}</td><td>${esc(vec(d.lote))||'—'}</td><td>${esc(d.email)}${d.reciente?' <span class="sub">(ya avisado hoy)</span>':''}</td><td>${d.meses.length}</td><td class="num neg">${money(d.monto)}</td></tr>`).join('')
+  }</tbody>` : '';
+  updRs();
+  const T = { recordatorio:'Recordatorio', automatico:'Automático', aviso_pago:'Aviso de pago', prueba:'Prueba' };
+  $('et').innerHTML = R.envios.length ? `<thead><tr><th>Fecha</th><th>Lote</th><th>Correo</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>${
+    R.envios.map(e=>`<tr><td style="white-space:nowrap">${esc(e.fecha.slice(8,10)+'/'+e.fecha.slice(5,7)+' '+e.fecha.slice(11,16))}</td><td>${esc(e.lote||'—')}</td><td>${esc(e.email)}</td><td>${esc(T[e.tipo]||e.tipo)}</td><td class="${+e.ok?'ok':'neg'}">${+e.ok?'Enviado':'Falló'}</td></tr>`).join('')
+  }</tbody>` : '<tbody><tr><td class="empty">Todavía no se envió ningún correo.</td></tr></tbody>';
+}
+const marcados = () => [...$('rt').querySelectorAll('input[data-l]:checked')].map(x=>+x.dataset.l);
+function updRs(){ const n = marcados().length; $('rs').disabled = !n; $('rs').textContent = n ? `Enviar recordatorio a ${n} vecino${n>1?'s':''}` : 'Enviar recordatorios'; $('rs').classList.remove('warn'); }
+$('rt').addEventListener('change', updRs);
+$('rs').onclick = async () => {
+  const b = $('rs'), ls = marcados(); if (!ls.length) return;
+  if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent = `¿Confirmás? Se envían ${ls.length} correos`; return; }
+  b.disabled = true; $('rmsg').textContent = 'Enviando…';
+  try { const r = await call('recordatorio_enviar', { lotes:ls }); $('rmsg').textContent = `Enviados: ${r.ok}${r.fallidos?` · fallaron ${r.fallidos}`:''}${r.salteados?` · ${r.salteados} ya avisados hoy`:''}.`; }
+  catch(e){ $('rmsg').textContent = e.message; }
+  await loadMail();
+};
+$('ms').onclick = async () => {
+  if (await act('correo_cfg', { remitente:$('mr').value.trim(), dia_auto:+$('md').value, aviso_pago:$('mp').checked }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
+};
+$('mtb').onclick = async () => {
+  $('mtb').disabled = true;
+  try { const r = await call('correo_prueba', { to:$('mt').value.trim() }); $('mm').textContent = r.msg; } catch(e){ $('mm').textContent = e.message; }
+  $('mtb').disabled = false; loadMail();
+};
+$('me2').onclick = async () => {
+  if (await act('mi_correo', { email:$('me1').value.trim() }, $('me3'), $('me2'))) $('me3').textContent = $('me1').value.trim() ? 'Correo guardado. Te vamos a avisar por ahí.' : 'Correo borrado.';
+};
+
 /* ===== Pestañas ===== */
 const VIEWS = ['plano','pagos','gastos','balance'];
 function go(v){
@@ -683,7 +757,7 @@ function go(v){
   VIEWS.forEach(x => $('v-'+x).hidden = x!==v);
   $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.v===v));
   try { if (location.hash !== '#'+v) history.replaceState(null,'','#'+v); } catch(e){}
-  if (v === 'balance') loadAudit();
+  if (v === 'balance') { loadAudit(); loadMail(); }
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
 addEventListener('hashchange', () => go(location.hash.slice(1)));

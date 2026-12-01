@@ -17,6 +17,7 @@ Los vecinos no ven los pagos ni las deudas de los demás lotes; en el balance ge
 - `index.html` — la página (plano, pagos, gastos, balance).
 - `api.php` — conecta la página con la base de datos MySQL. Crea las tablas sola la primera vez.
 - `config.sample.php` — modelo de configuración. **En el servidor** se copia como `config.php` con los datos reales (ese archivo no se sube a GitHub).
+- `cron.php` — tarea diaria de Hostinger que manda los recordatorios automáticos (no se puede abrir desde la web).
 - `setup.php` — configuración inicial: conecta la base y crea `config.php` (se usa una sola vez).
 - `.htaccess` — protege `config.php` y fuerza HTTPS.
 
@@ -52,6 +53,14 @@ hPanel → **Bases de datos** → **phpMyAdmin**. Tablas:
 - `gastos` — fecha, concepto, categoría, monto.
 - `config` — cuota mensual y mes de inicio del cobro.
 - `usuarios` — usuarios administradores (`admin`, `Tesorera`) con la clave cifrada.
+
+## Recordatorios por correo
+- Cada lote tiene un **correo para avisos**: lo carga la tesorería en "Editar lote" o el propio vecino en "Balance y saldos → Tu cuenta".
+- **Envío manual:** Balance y saldos → *Recordatorios por correo* → elegís los lotes y "Enviar recordatorio". Solo se avisa a lotes que aportan y deben meses; nunca dos veces el mismo día.
+- **Envío automático:** elegí el día del mes. Una tarea diaria de Hostinger (`cron.php`, 10:00) lo manda una vez por mes a los que deben y no recibieron aviso en los últimos 20 días.
+- **Aviso de pago:** cuando se registra un pago, el vecino recibe "Recibimos tu pago".
+- Remitente: `sereno@lnx.com.ar` (casilla en Hostinger). Todos los envíos quedan en "Últimos envíos".
+- Tarea programada en hPanel → Avanzado → Cron: `0 10 * * *` → `/usr/bin/php /home/u675372216/domains/sereno.lnx.com.ar/public_html/cron.php`.
 
 ## Pasar datos del modo de prueba a la base
 En el modo de prueba, entrá como Tesorera → Plano → **Respaldo** → **Copiar respaldo**. En el sitio de Hostinger, entrá como Tesorera → **Pegar respaldo** → **Cargar respaldo**.
