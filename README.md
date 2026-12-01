@@ -29,7 +29,7 @@ Si abrís `index.html` sin servidor (por ejemplo, haciendo doble clic), funciona
 ### 2. Subir los archivos desde GitHub
 1. hPanel → tu sitio → **Avanzado** → **Git**.
 2. **Conectar con GitHub** y dar acceso a este repositorio.
-3. Elegí la rama `main` y la carpeta de destino (vacía para la raíz del dominio, o por ejemplo `sereno` para `tudominio.com/sereno`).
+3. Elegí el repositorio `lynxok/paracaoapp`, la rama **`sereno`** y la carpeta de destino (vacía para la raíz del dominio, o por ejemplo `sereno` para `tudominio.com/sereno`).
 4. Deploy. Con la conexión de GitHub, cada cambio que se sube al repositorio se publica solo.
 
 ### 3. Crear `config.php`
