@@ -6,8 +6,8 @@ Sistema del barrio para controlar los aportes al sereno. Tiene un plano interact
 
 | Tipo | Usuario | Clave | Qué puede hacer |
 |---|---|---|---|
-| Administrador | `admin` | la que pongas en `config.php` | Todo: editar lotes, registrar pagos, cargar gastos, ver todos los saldos, respaldos |
-| Tesorería (admin) | `Tesorera` | la que pongas en `config.php` | Lo mismo que `admin` |
+| Administrador | `admin` | la que pongas en `config.php` | Todo, incluida la configuración de correo (Gmail, envío automático, cierre de mes), los registros de envíos, la actividad y cargar respaldos |
+| Tesorería | `Tesorera` | la que pongas en `config.php` | Lotes, pagos, gastos, cuota y saldos; enviar recordatorios a los deudores y a un correo puntual. No ve la configuración de correo, los registros ni la actividad |
 | Consulta (vecinos) | número de lote, por ejemplo `12` | número + `paracao`, por ejemplo `12paracao` | Ver el plano, quién vive en cada lote, el balance general y **solo su propia cuenta** |
 
 Los vecinos no ven los pagos ni las deudas de los demás lotes; en el balance general ven los totales por mes.

@@ -191,7 +191,7 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
       <div class="box" data-adm>
         <h2>Respaldo</h2>
         <small class="note">Copiá todos los datos (lotes, pagos y gastos) o cargá un respaldo anterior. Sirve también para pasar lo cargado en modo de prueba a la base de datos.</small>
-        <div class="row"><button type="button" id="cp">Copiar respaldo</button><button type="button" id="imp">Pegar respaldo</button></div>
+        <div class="row"><button type="button" id="cp">Copiar respaldo</button><button type="button" id="imp" data-sadm>Pegar respaldo</button></div>
         <div id="impbox" hidden><label for="impt">Pegá el respaldo. Reemplaza todos los datos actuales.</label><textarea id="impt"></textarea><div class="row"><button type="button" class="pri" id="impok">Cargar respaldo</button></div></div>
         <div class="hint" id="bmsg" role="status"></div>
       </div>
@@ -277,6 +277,8 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
     </div>
     <div class="box" data-adm data-api id="mailbox">
       <div class="hd"><h2>Recordatorios por correo</h2><span class="sub">Solo a lotes que aportan y tienen correo cargado · <b id="ncc">0</b> con correo</span></div>
+      <div class="hint neg" id="gwarn" hidden>Todavía no está configurado el Gmail que envía los correos. Pedíselo al administrador.</div>
+      <div data-sadm>
       <div class="acct" style="margin-top:6px">
         <b>Cuenta de Gmail que envía los correos</b> <span id="gst" class="sub"></span>
         <div class="mailgrid">
@@ -312,14 +314,23 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
       </div>
       <div class="hint" id="cmsg2" role="status"></div>
       <div id="pvw" hidden style="margin-top:10px"><div class="hd"><span class="sub" id="pvt"></span><button type="button" id="pvx" style="min-height:34px">Cerrar vista</button></div><iframe id="pv" sandbox="" title="Vista previa del correo" style="width:100%;height:760px;border:1px solid var(--line);border-radius:14px;background:#eef6ef"></iframe></div>
-      <h2 style="font-size:18px;margin-top:22px">Recordatorio a los que deben <button type="button" id="rv" style="min-height:34px;font-size:13px;margin-left:8px">Ver cómo se ve</button></h2>
+      </div>
+      <h2 style="font-size:18px;margin-top:22px">Enviar recordatorios a los deudores <button type="button" id="rv" data-sadm style="min-height:34px;font-size:13px;margin-left:8px">Ver cómo se ve</button></h2>
       <div id="rsum" class="sub"></div>
       <div class="scroll"><table class="stack" id="rt"></table></div>
       <div class="row" style="max-width:420px"><button type="button" class="pri" id="rs">Enviar recordatorios</button></div>
       <div class="hint" id="rmsg" role="status"></div>
-      <details style="margin-top:14px"><summary class="sub" style="cursor:pointer">Últimos envíos</summary><div class="scroll"><table class="stack" id="et"></table></div></details>
+      <h2 style="font-size:18px;margin-top:22px">Enviar un recordatorio a un correo</h2>
+      <p class="sub" style="margin:0">Manda la deuda de un lote a cualquier dirección (por ejemplo, otro familiar o un correo que todavía no está cargado).</p>
+      <div class="mailgrid">
+        <div><label for="xl">Lote</label><input id="xl" type="number" min="1" max="195" inputmode="numeric"></div>
+        <div><label for="xe">Correo</label><input id="xe" type="email" placeholder="vecino@correo.com"></div>
+        <div style="align-self:end"><button type="button" class="pri" id="xb" style="width:100%">Enviar recordatorio</button></div>
+      </div>
+      <div class="hint" id="xmsg2" role="status"></div>
+      <details data-sadm style="margin-top:14px"><summary class="sub" style="cursor:pointer">Últimos envíos</summary><div class="scroll"><table class="stack" id="et"></table></div></details>
     </div>
-    <div class="box" data-adm data-api>
+    <div class="box" data-sadm data-api>
       <div class="hd"><h2>Actividad</h2><span class="sub">Ingresos, cambios y borrados de los últimos días</span></div>
       <div class="scroll"><table class="stack" id="au"></table></div>
     </div>
@@ -361,6 +372,7 @@ row(range(179,187),40,646,260,80); row(range(188,195),330,646,310,80);
 let MODE = 'api', U = null;
 let S = { lotes:{}, pagos:[], gastos:[], cfg:{ cuota:0, inicio:MES } };
 const isAdmin = () => !!U && U.rol === 'admin';
+const isStaff = () => !!U && (U.rol === 'admin' || U.rol === 'tesoreria');
 
 async function call(a, body){
   if (MODE === 'local') return Local.call(a, body || {});
@@ -514,7 +526,7 @@ function cuentaLote(n){
   const adeuda = deben.filter(m=>!hechos.has(m));
   return { ps, pagado, adeuda, saldo: cq ? pagado - deben.length*cq : null };
 }
-const puedeVerCuenta = n => isAdmin() || (U && U.lote === n);
+const puedeVerCuenta = n => isStaff() || (U && U.lote === n);
 function lotCaja(n){
   if (!puedeVerCuenta(n)) return '';
   const c = cuentaLote(n);
@@ -536,7 +548,7 @@ function showDet(mode){
   if (sel == null) { box.innerHTML = '<p class="empty">Tocá un lote del plano para ver quién vive ahí.</p>'; return; }
   const d = S.lotes[sel], ppl = d.vecinos.split('\n').map(s=>s.trim()).filter(Boolean);
   const mine = U && U.lote === sel ? ' <span class="tag mine">Tu lote</span>' : '';
-  if (mode === 'pago' && isAdmin()) {
+  if (mode === 'pago' && isStaff()) {
     const c = cuentaLote(sel), sug = c.adeuda[0] || nextMes(sel);
     box.innerHTML = `<h2>Lote ${sel}</h2><div class="sub">${esc(ppl.join(', ')) || 'Vecinos sin cargar'}</div>
       <b style="display:block;margin-top:14px">¿De qué mes es el pago?</b>
@@ -561,7 +573,7 @@ function showDet(mode){
       }
     };
     (S.cfg.cuota ? $('xg') : $('xa')).focus();
-  } else if (mode === 'edit' && isAdmin()) {
+  } else if (mode === 'edit' && isStaff()) {
     box.innerHTML = `<h2>Lote ${sel}</h2>
       <label for="fs">Estado</label><select id="fs">${Object.keys(LBL).map(k=>`<option value="${k}"${k===d.st?' selected':''}>${LBL[k]}</option>`).join('')}</select>
       <label for="fv">Vecinos (uno por línea)</label><textarea id="fv">${esc(d.vecinos)}</textarea>
@@ -587,9 +599,9 @@ function showDet(mode){
       ${d.email ? `<small class="note">✉ ${esc(d.email)}</small>` : ''}
       ${lastMsg ? `<div class="hint ok" role="status" style="font-weight:800">${esc(lastMsg)}</div>` : ''}
       ${lotCaja(sel)}
-      ${isAdmin() ? `<div class="row"><button type="button" class="pri" id="rp">Registrar pago</button><button type="button" id="ed">Editar lote</button></div>` : ''}`;
+      ${isStaff() ? `<div class="row"><button type="button" class="pri" id="rp">Registrar pago</button><button type="button" id="ed">Editar lote</button></div>` : ''}`;
     lastMsg = '';
-    if (isAdmin()) { $('ed').onclick = () => showDet('edit'); $('rp').onclick = () => showDet('pago'); }
+    if (isStaff()) { $('ed').onclick = () => showDet('edit'); $('rp').onclick = () => showDet('pago'); }
   }
 }
 function pick(n){ sel = n; lastMsg = ''; drawMap(); showDet(); if (innerWidth <= 1250 && $('det').scrollIntoView) $('det').scrollIntoView({behavior:'smooth',block:'nearest'}); }
@@ -654,7 +666,7 @@ function renderGastos(){
   const f = $('gfm').value, rows = S.gastos.filter(g=>!f || g.fecha.slice(0,7)===f).sort((a,b)=>b.fecha.localeCompare(a.fecha));
   const tot = rows.reduce((a,g)=>a+g.monto,0);
   $('gt').innerHTML = rows.length ? `<thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th class="num">Monto</th><th></th></tr></thead><tbody>${
-    rows.map(g=>`<tr><td>${fDate(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.cat)}</td><td class="num">${money(g.monto)}</td><td>${isAdmin()?delBtn(g.id):''}</td></tr>`).join('')
+    rows.map(g=>`<tr><td>${fDate(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.cat)}</td><td class="num">${money(g.monto)}</td><td>${isStaff()?delBtn(g.id):''}</td></tr>`).join('')
   }</tbody><tfoot><tr><td colspan="3">${rows.length} gastos</td><td class="num">${money(tot)}</td><td></td></tr></tfoot>` : `<tbody><tr><td class="empty">${f?'No hay gastos en '+mLab(f)+'.':'Todavía no hay gastos cargados.'}</td></tr></tbody>`;
 }
 $('gd2').value = HOY;
@@ -698,7 +710,7 @@ function renderBalance(){
   if (U && U.lote && document.activeElement !== $('me1')) $('me1').value = S.lotes[U.lote]?.email || '';
   if (U && U.lote) $('mine').innerHTML = `<p class="sub">Lote ${U.lote}${vec(U.lote) ? ' · '+esc(vec(U.lote)) : ''}</p>${lotCaja(U.lote) || '<p class="empty">Tu lote no tiene pagos registrados.</p>'}`;
 
-  if (!isAdmin()) return;
+  if (!isStaff()) return;
   if (!S.cfg.cuota) { $('st').innerHTML = '<tbody><tr><td class="empty">Cargá la cuota mensual para calcular los saldos de cada lote.</td></tr></tbody>'; return; }
   let rows = Object.keys(S.lotes).map(Number).filter(n=>S.lotes[n].st==='si' || S.pagos.some(p=>p.lote===n)).map(n=>({n, ...cuentaLote(n)}));
   if ($('sd').checked) rows = rows.filter(r=>r.saldo<0);
@@ -735,7 +747,8 @@ async function loadAudit(){
 $('md').innerHTML += range(1,28).map(i=>`<option value="${i}">El día ${i} de cada mes</option>`).join('');
 let R = { deudores:[], envios:[] };
 async function loadMail(){
-  if (!isAdmin() || MODE !== 'api') return;
+  if (!isStaff() || MODE !== 'api') return;
+  $('gwarn').hidden = !!S.cfg.gmail_ok || isAdmin();
   $('gu').value = S.cfg.gmail_usuario || ''; $('gp').value = ''; $('gp').placeholder = S.cfg.gmail_ok ? 'guardada ✓ (dejá vacío para no cambiarla)' : 'xxxx xxxx xxxx xxxx';
   $('gst').innerHTML = S.cfg.gmail_ok ? `<span class="ok">· configurada</span>` : `<span class="neg">· sin configurar: los correos no van a salir</span>`;
   $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago; $('mc').checked = !!S.cfg.cierre_on;
@@ -784,6 +797,12 @@ $('cs').onclick = async () => {
   catch(e){ $('cmsg2').textContent = e.message; }
   b.disabled = false; b.classList.remove('warn'); b.textContent = 'Enviar cierre ahora'; loadMail();
 };
+$('xb').onclick = async () => {
+  $('xb').disabled = true;
+  try { const r = await call('recordatorio_a', { lote:+$('xl').value, email:$('xe').value.trim() }); $('xmsg2').textContent = r.msg; if (r.ok) { $('xe').value = ''; } }
+  catch(e){ $('xmsg2').textContent = e.message; }
+  $('xb').disabled = false; loadMail();
+};
 $('gb').onclick = async () => {
   if (await act('gmail_cfg', { usuario:$('gu').value.trim(), clave:$('gp').value }, $('mm'), $('gb'))) { $('mm').textContent = 'Gmail guardado. Probá con "Enviar correo de prueba".'; loadMail(); }
 };
@@ -803,7 +822,7 @@ $('me2').onclick = async () => {
 /* ===== Pestañas ===== */
 const VIEWS = ['plano','pagos','gastos','balance'];
 function go(v){
-  if (!VIEWS.includes(v) || (!isAdmin() && (v==='pagos' || v==='gastos'))) v = 'plano';
+  if (!VIEWS.includes(v) || (!isStaff() && (v==='pagos' || v==='gastos'))) v = 'plano';
   VIEWS.forEach(x => $('v-'+x).hidden = x!==v);
   $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.v===v));
   try { if (location.hash !== '#'+v) history.replaceState(null,'','#'+v); } catch(e){}
@@ -817,12 +836,13 @@ $('mini').innerHTML = range(1,36).map(i=>`<i class="${[2,5,6,9,13,14,17,22,25,30
 function enter(){
   $('login').style.display = 'none'; $('app').style.display = 'block';
   $('demo').hidden = MODE !== 'local';
-  $('who').textContent = isAdmin() ? `${U.name} · tesorería` : `${U.name} · consulta`;
-  $('who').classList.toggle('adm', isAdmin());
-  document.querySelectorAll('[data-adm]').forEach(el => el.hidden = !isAdmin() || (el.hasAttribute('data-api') && MODE!=='api'));
-  document.querySelectorAll('[data-con]').forEach(el => el.hidden = isAdmin());
-  document.querySelectorAll('[data-api]:not([data-adm])').forEach(el => el.hidden = MODE !== 'api');
-  if (!isAdmin() && U.lote) sel = U.lote;
+  $('who').textContent = `${U.name} · ${isAdmin() ? 'administrador' : isStaff() ? 'tesorería' : 'consulta'}`;
+  $('who').classList.toggle('adm', isStaff());
+  document.querySelectorAll('[data-adm],[data-sadm],[data-api],[data-con]').forEach(el => {
+    el.hidden = (el.hasAttribute('data-adm') && !isStaff()) || (el.hasAttribute('data-sadm') && !isAdmin())
+      || (el.hasAttribute('data-api') && MODE !== 'api') || (el.hasAttribute('data-con') && isStaff());
+  });
+  if (!isStaff() && U.lote) sel = U.lote;
   resetPF(); refresh(); go(location.hash.slice(1));
 }
 async function loadState(){ S = await call('state'); }

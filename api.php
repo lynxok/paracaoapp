@@ -103,8 +103,9 @@ function migrate(PDO $pdo): void {
     $alta = $pdo->prepare('INSERT INTO usuarios (usuario, hash, rol) VALUES (?,?,?)');
     foreach ($admins as $usr => $pwd) {
         $existe->execute([$usr]);
-        if ((int)$existe->fetchColumn() === 0) $alta->execute([$usr, password_hash((string)$pwd, PASSWORD_DEFAULT), 'admin']);
+        if ((int)$existe->fetchColumn() === 0) $alta->execute([$usr, password_hash((string)$pwd, PASSWORD_DEFAULT), strcasecmp($usr, 'Tesorera') === 0 ? 'tesoreria' : 'admin']);
     }
+    $pdo->exec("UPDATE usuarios SET rol = 'tesoreria' WHERE LOWER(usuario) = 'tesorera' AND rol = 'admin'");
 }
 
 function ahora(): string { return date('Y-m-d H:i:s'); }
@@ -138,7 +139,11 @@ function claveLoteOk(int $n, string $pwd): bool {
 }
 
 function yo(): ?array { return $_SESSION['user'] ?? null; }
-function soloAdmin(): void { $u = yo(); if (!$u) fail('Tenés que ingresar.', 401); if ($u['rol'] !== 'admin') fail('Solo la tesorería puede hacer cambios.', 403); }
+function esEquipo(?array $u): bool { return $u && in_array($u['rol'], ['admin', 'tesoreria'], true); }
+/* Tesorería y administración: cargar pagos, gastos, lotes, cuota y recordatorios */
+function soloEquipo(): void { $u = yo(); if (!$u) fail('Tenés que ingresar.', 401); if (!esEquipo($u)) fail('Solo la tesorería puede hacer cambios.', 403); }
+/* Solo administración: configuración de correo, registros, actividad y respaldos */
+function soloAdmin(): void { $u = yo(); if (!$u) fail('Tenés que ingresar.', 401); if ($u['rol'] !== 'admin') fail('Solo el administrador puede hacer esto.', 403); }
 
 /* ---------- Correo ---------- */
 function cfgGet(string $k, string $def = ''): string { $st = db()->prepare('SELECT v FROM config WHERE k = ?'); $st->execute([$k]); $v = $st->fetchColumn(); return $v === false ? $def : (string)$v; }
@@ -375,25 +380,26 @@ function estado(array $u): array {
     $pdo = db();
     $lotes = [];
     foreach ($pdo->query('SELECT n, st, vecinos, nota, email FROM lotes ORDER BY n') as $r) {
-        $propio = $u['rol'] === 'admin' || (int)$r['n'] === (int)$u['lote'];
+        $propio = esEquipo($u) || (int)$r['n'] === (int)$u['lote'];
         $lotes[(int)$r['n']] = ['st' => $r['st'], 'vecinos' => (string)$r['vecinos'], 'nota' => $propio ? (string)$r['nota'] : '', 'email' => $propio ? (string)$r['email'] : ''];
     }
     $pagos = [];
     foreach ($pdo->query('SELECT id, lote, mes, fecha, monto, nota FROM pagos ORDER BY fecha, lote') as $r) {
-        $propio = $u['rol'] === 'admin' || (int)$r['lote'] === (int)$u['lote'];
+        $propio = esEquipo($u) || (int)$r['lote'] === (int)$u['lote'];
         $pagos[] = $propio
             ? ['id' => $r['id'], 'lote' => (int)$r['lote'], 'mes' => $r['mes'], 'fecha' => $r['fecha'], 'monto' => (float)$r['monto'], 'nota' => (string)$r['nota']]
             : ['id' => '', 'lote' => null, 'mes' => $r['mes'], 'fecha' => $r['fecha'], 'monto' => (float)$r['monto'], 'nota' => ''];
     }
     $gastos = [];
     foreach ($pdo->query('SELECT id, fecha, concepto, cat, monto FROM gastos ORDER BY fecha') as $r) {
-        $gastos[] = ['id' => $u['rol'] === 'admin' ? $r['id'] : '', 'fecha' => $r['fecha'], 'concepto' => $r['concepto'], 'cat' => (string)$r['cat'], 'monto' => (float)$r['monto']];
+        $gastos[] = ['id' => esEquipo($u) ? $r['id'] : '', 'fecha' => $r['fecha'], 'concepto' => $r['concepto'], 'cat' => (string)$r['cat'], 'monto' => (float)$r['monto']];
     }
     $cfg = ['cuota' => 0, 'inicio' => date('Y-m')];
     foreach ($pdo->query('SELECT k, v FROM config') as $r) {
         if ($r['k'] === 'cuota') $cfg['cuota'] = (float)$r['v'];
         if ($r['k'] === 'inicio' && esMes($r['v'])) $cfg['inicio'] = $r['v'];
     }
+    if (esEquipo($u)) $cfg += ['con_correo' => count(aportantesConCorreo()), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== ''];
     if ($u['rol'] === 'admin') $cfg += ['gmail_usuario' => gmailUsuario(), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== '', 'remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto'), 'cierre_on' => cfgGet('cierre_on', '1') === '1', 'ultimo_cierre' => cfgGet('ultimo_cierre'), 'con_correo' => count(aportantesConCorreo())];
     return ['lotes' => $lotes, 'pagos' => $pagos, 'gastos' => $gastos, 'cfg' => $cfg];
 }
@@ -412,9 +418,9 @@ switch ($a) {
         if (ctype_digit($usr) && esLote($usr)) {
             if (claveLoteOk((int)$usr, $pwd)) $user = ['name' => 'Lote ' . (int)$usr, 'rol' => 'consulta', 'lote' => (int)$usr];
         } else {
-            foreach (db()->query("SELECT usuario, hash, rol FROM usuarios WHERE rol = 'admin'") as $r) {
+            foreach (db()->query("SELECT usuario, hash, rol FROM usuarios WHERE rol IN ('admin','tesoreria')") as $r) {
                 if (strcasecmp($r['usuario'], $usr) === 0 && password_verify($pwd, $r['hash'])) {
-                    $user = ['name' => $r['usuario'], 'rol' => 'admin', 'lote' => null];
+                    $user = ['name' => $r['usuario'], 'rol' => $r['rol'], 'lote' => null];
                 }
             }
         }
@@ -422,7 +428,7 @@ switch ($a) {
         db()->prepare('DELETE FROM intentos WHERE ip = ?')->execute([ip()]);
         session_regenerate_id(true);
         $_SESSION = ['user' => $user, 't' => time()];
-        if ($user['rol'] === 'admin') {
+        if (esEquipo($user)) {
             registrar('ingreso');
             $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
             if (preg_match('/^[a-z0-9.-]+(:\d+)?$/i', $_SERVER['HTTP_HOST'] ?? '')) cfgSet('url', ($GLOBALS['https'] ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . $dir . '/');
@@ -440,7 +446,7 @@ switch ($a) {
         out(estado($u));
 
     case 'lote_save':
-        soloAdmin();
+        soloEquipo();
         if (!esLote($in['n'] ?? null) || !in_array($in['st'] ?? '', ESTADOS, true)) fail('Datos del lote no válidos.');
         $mail = trim((string)($in['email'] ?? ''));
         if ($mail !== '' && !esCorreo($mail)) fail('El correo no es válido.');
@@ -450,7 +456,7 @@ switch ($a) {
         out(estado(yo()));
 
     case 'pago_add':
-        soloAdmin();
+        soloEquipo();
         $n = $in['lote'] ?? null; $mes = $in['mes'] ?? ''; $k = (int)($in['k'] ?? 1); $monto = (float)($in['monto'] ?? 0); $fecha = $in['fecha'] ?? '';
         if (!esLote($n)) fail('Revisá el número de lote.');
         if (!esMes($mes)) fail('Elegí de qué mes es el pago.');
@@ -474,14 +480,14 @@ switch ($a) {
         out(estado(yo()));
 
     case 'pago_del':
-        soloAdmin();
+        soloEquipo();
         $st = db()->prepare('SELECT lote, mes, monto FROM pagos WHERE id = ?'); $st->execute([(string)($in['id'] ?? '')]); $p = $st->fetch();
         db()->prepare('DELETE FROM pagos WHERE id = ?')->execute([(string)($in['id'] ?? '')]);
         if ($p) registrar('pago_borrado', "Lote {$p['lote']} · {$p['mes']} · $" . number_format((float)$p['monto'], 0, ',', '.'));
         out(estado(yo()));
 
     case 'gasto_add':
-        soloAdmin();
+        soloEquipo();
         $monto = (float)($in['monto'] ?? 0); $fecha = $in['fecha'] ?? ''; $con = txt($in['concepto'] ?? '', 255);
         if ($con === '' || $monto <= 0 || $monto > 1e9 || !esFecha($fecha)) fail('Completá concepto, monto y fecha.');
         db()->prepare('INSERT INTO gastos (id, fecha, concepto, cat, monto, creado_por, creado) VALUES (?,?,?,?,?,?,?)')
@@ -490,14 +496,14 @@ switch ($a) {
         out(estado(yo()));
 
     case 'gasto_del':
-        soloAdmin();
+        soloEquipo();
         $st = db()->prepare('SELECT concepto, monto FROM gastos WHERE id = ?'); $st->execute([(string)($in['id'] ?? '')]); $g = $st->fetch();
         db()->prepare('DELETE FROM gastos WHERE id = ?')->execute([(string)($in['id'] ?? '')]);
         if ($g) registrar('gasto_borrado', "{$g['concepto']} · $" . number_format((float)$g['monto'], 0, ',', '.'));
         out(estado(yo()));
 
     case 'cfg_save':
-        soloAdmin();
+        soloEquipo();
         $pdo = db(); $st = $pdo->prepare('REPLACE INTO config (k, v) VALUES (?,?)');
         if (isset($in['cuota'])) $st->execute(['cuota', (string)max(0, (float)$in['cuota'])]);
         if (isset($in['inicio']) && esMes($in['inicio'])) $st->execute(['inicio', $in['inicio']]);
@@ -541,12 +547,12 @@ switch ($a) {
         $actual = (string)($in['actual'] ?? ''); $nueva = (string)($in['nueva'] ?? '');
         if (mb_strlen($nueva) < 8 || strlen($nueva) > 200) fail('La clave nueva tiene que tener al menos 8 caracteres.');
         if (bloqueado()) fail('Demasiados intentos fallidos. Esperá 15 minutos.', 429);
-        if ($u['rol'] === 'admin') {
+        if (esEquipo($u)) {
             $ok = false;
-            foreach (db()->query("SELECT usuario, hash FROM usuarios WHERE rol = 'admin'") as $r)
+            foreach (db()->query("SELECT usuario, hash FROM usuarios WHERE rol IN ('admin','tesoreria')") as $r)
                 if (strcasecmp($r['usuario'], $u['name']) === 0 && password_verify($actual, $r['hash'])) $ok = true;
             if (!$ok) { sumarIntento(); fail('La clave actual no es correcta.', 403); }
-            db()->prepare("UPDATE usuarios SET hash = ? WHERE usuario = ? AND rol = 'admin'")->execute([password_hash($nueva, PASSWORD_DEFAULT), $u['name']]);
+            db()->prepare("UPDATE usuarios SET hash = ? WHERE usuario = ? AND rol IN ('admin','tesoreria')")->execute([password_hash($nueva, PASSWORD_DEFAULT), $u['name']]);
         } else {
             $n = (int)$u['lote'];
             if (!claveLoteOk($n, $actual)) { sumarIntento(); fail('La clave actual no es correcta.', 403); }
@@ -557,7 +563,7 @@ switch ($a) {
         out(['ok' => true]);
 
     case 'clave_reset':
-        soloAdmin();
+        soloEquipo();
         if (!esLote($in['lote'] ?? null)) fail('Lote no válido.');
         db()->prepare("DELETE FROM usuarios WHERE usuario = ? AND rol = 'consulta'")->execute([(string)(int)$in['lote']]);
         registrar('clave_restablecida', 'Lote ' . (int)$in['lote']);
@@ -622,13 +628,25 @@ switch ($a) {
         out(['ok' => $ok, 'fallidos' => $mal]);
 
     case 'recordatorios':
-        soloAdmin();
-        $env = db()->query('SELECT fecha, lote, email, tipo, ok FROM envios ORDER BY fecha DESC LIMIT 60')->fetchAll();
+        soloEquipo();
+        $env = yo()['rol'] === 'admin' ? db()->query('SELECT fecha, lote, email, tipo, ok, detalle FROM envios ORDER BY fecha DESC LIMIT 60')->fetchAll() : [];
         $ds = array_map(fn($d) => $d + ['reciente' => recienteEnviado($d['lote'], 1)], deudores());
         out(['deudores' => $ds, 'envios' => $env]);
 
+    case 'recordatorio_a':
+        soloEquipo();
+        $n = (int)($in['lote'] ?? 0); $to = trim((string)($in['email'] ?? ''));
+        if (!esLote($n)) fail('Elegí un lote válido.');
+        if (!esCorreo($to)) fail('Poné un correo válido.');
+        $d = null; foreach (deudores() as $x) if ($x['lote'] === $n) $d = $x;
+        if (!$d) fail("El lote $n no tiene meses pendientes (o no figura como que aporta).");
+        [$html, $txt] = correoRecordatorio($d); $e = '';
+        $ok = enviarCorreo($to, "Recordatorio: aporte al sereno · lote $n", $txt, 'recordatorio', $n, $e, $html);
+        registrar('recordatorio_manual', "Lote $n → $to" . ($ok ? '' : ' (falló)'));
+        out(['ok' => $ok, 'msg' => $ok ? "Recordatorio del lote $n enviado a $to." : "No se pudo enviar: $e"]);
+
     case 'recordatorio_enviar':
-        soloAdmin();
+        soloEquipo();
         $pedidos = array_map('intval', is_array($in['lotes'] ?? null) ? array_slice($in['lotes'], 0, 200) : []);
         $ok = 0; $mal = 0; $salt = 0;
         foreach (deudores() as $d) {
