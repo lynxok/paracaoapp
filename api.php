@@ -9,7 +9,7 @@ declare(strict_types=1);
 if (!file_exists(__DIR__ . '/config.php')) {
     http_response_code(500);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['error' => 'Falta el archivo config.php en el servidor. Copiá config.sample.php como config.php y completá los datos de la base.']);
+    echo json_encode(['error' => 'El sistema todavía no está configurado. Entrá a setup.php en esta misma dirección para conectar la base de datos.']);
     exit;
 }
 require __DIR__ . '/config.php';

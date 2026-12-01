@@ -17,6 +17,7 @@ Los vecinos no ven los pagos ni las deudas de los demás lotes; en el balance ge
 - `index.html` — la página (plano, pagos, gastos, balance).
 - `api.php` — conecta la página con la base de datos MySQL. Crea las tablas sola la primera vez.
 - `config.sample.php` — modelo de configuración. **En el servidor** se copia como `config.php` con los datos reales (ese archivo no se sube a GitHub).
+- `setup.php` — configuración inicial: conecta la base y crea `config.php` (se usa una sola vez).
 - `.htaccess` — protege `config.php` y fuerza HTTPS.
 
 Si abrís `index.html` sin servidor (por ejemplo, haciendo doble clic), funciona en **modo de prueba**: guarda los datos solo en ese navegador.
@@ -33,7 +34,10 @@ Si abrís `index.html` sin servidor (por ejemplo, haciendo doble clic), funciona
 3. Elegí el repositorio `lynxok/paracaoapp`, la rama **`sereno`** y la carpeta de destino (vacía para la raíz del dominio, o por ejemplo `sereno` para `tudominio.com/sereno`).
 4. Deploy. Con la conexión de GitHub, cada cambio que se sube al repositorio se publica solo.
 
-### 3. Crear `config.php`
+### 3. Conectar la base de datos
+**Forma fácil:** entrá a `https://tu-dominio/setup.php`, poné el nombre, usuario y clave de la base, y listo: se crea `config.php` solo y la página de configuración se desactiva.
+
+**Forma manual:**
 1. hPanel → **Administrador de archivos** → la carpeta donde quedó el sitio.
 2. Copiá `config.sample.php` como `config.php` y editá:
    - `DB_NAME`, `DB_USER`, `DB_PASS` con los datos del paso 1.

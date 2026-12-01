@@ -146,6 +146,7 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
     <input id="p" name="password" type="password" autocomplete="current-password" required>
     <button class="pri" type="submit" id="lb">Ingresar</button>
     <div class="err" id="lerr" role="alert"></div>
+    <div class="tip" id="demoTip" hidden><b>Modo de prueba:</b> administrador <b>demo</b> / <b>demo</b>. Los datos quedan solo en este navegador.</div>
     <div class="tip"><b>Vecinos:</b> el usuario es tu número de lote y la clave es el número seguido de <b>paracao</b> (por ejemplo, lote 12 → <b>12paracao</b>).</div>
   </form>
 </section>
@@ -318,7 +319,7 @@ async function call(a, body){
 /* Modo de prueba: imita al servidor guardando en este navegador */
 const Local = (() => {
   const KEY = 'altos-paracao-v2', SKEY = 'ap-user-v2';
-const ADMINS = { tesorera:['Tesorera','6f5f7c83f03052d5335f4045818f270d861e71ec1411be631ac1380a69d85e4b'], admin:['admin','cee42a1cc037e5b590ce48dfd755c360c22a587785c609876433305efd06492c'] }; /* claves de modo de prueba (cifradas) */
+const DEMO = { user:'demo', pass:'demo' }; /* administrador del modo de prueba (sin datos reales) */
   const INI_SI = [3,11,47,50,51,52,53,54,55,57,58,59,60,61,62,67,71,78,85,86,87,88,96,102,103,109,110,112,114,115,125,128,129,130,131,132,136,138,150,153,159,160,161,164,170,173,193,195];
   const INI_NO = [7,9,15,69,81,44,45,116,91,93,99,100,101,105,135,140,141,143,145,146,151,154,155,166,167,168,172,174,175,177,178,182,183,184,185,188,189,190,194];
   const get = k => { try { return localStorage.getItem(k) } catch(e){ return null } };
@@ -355,12 +356,7 @@ const ADMINS = { tesorera:['Tesorera','6f5f7c83f03052d5335f4045818f270d861e71ec1
         const usr = String(b.u||'').trim(), pwd = String(b.p||'');
         let user = null;
         if (/^\d+$/.test(usr) && +usr>=1 && +usr<=TOTAL) { if (pwd.toLowerCase() === (+usr)+'paracao') user = { name:'Lote '+(+usr), rol:'consulta', lote:+usr }; }
-        else if (ADMINS[usr.toLowerCase()] && crypto.subtle) {
-          const [name, sha] = ADMINS[usr.toLowerCase()];
-          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pwd));
-          const hex = [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join('');
-          if (hex === sha) user = { name, rol:'admin', lote:null };
-        }
+        else if (usr.toLowerCase() === DEMO.user && pwd === DEMO.pass) user = { name:'demo', rol:'admin', lote:null };
         if (!user) err('Usuario o clave incorrectos.',401);
         sput(user); return { user };
       })();
@@ -698,7 +694,7 @@ $('out').onclick = async () => { try { await call('logout'); } catch(e){} locati
     if (!r.ok) { $('lerr').textContent = j.error || 'El servidor tiene un problema de configuración.'; return; }
     if (j.user) { U = j.user; await loadState(); enter(); }
   } catch(e) {
-    MODE = 'local';
+    MODE = 'local'; $('demoTip').hidden = false;
     const j = Local.call('me', {});
     if (j.user) { U = j.user; S = Local.call('state', {}); enter(); }
   }
