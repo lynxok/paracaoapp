@@ -68,9 +68,14 @@ function migrate(PDO $pdo): void {
             $st->execute([$n, in_array($n, INI_SI, true) ? 'si' : (in_array($n, INI_NO, true) ? 'no' : 'nd'), '', '', ahora()]);
         }
     }
-    if ((int)$pdo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn() === 0) {
-        $pdo->prepare('INSERT INTO usuarios (usuario, hash, rol) VALUES (?,?,?)')
-            ->execute([ADMIN_USER, password_hash(ADMIN_PASS, PASSWORD_DEFAULT), 'admin']);
+    // Crea los usuarios de tesorería que falten (nunca pisa una clave ya cambiada)
+    $admins = defined('ADMINS') ? ADMINS : [];
+    if (defined('ADMIN_USER') && defined('ADMIN_PASS')) $admins[ADMIN_USER] = ADMIN_PASS;
+    $existe = $pdo->prepare('SELECT COUNT(*) FROM usuarios WHERE LOWER(usuario) = LOWER(?)');
+    $alta = $pdo->prepare('INSERT INTO usuarios (usuario, hash, rol) VALUES (?,?,?)');
+    foreach ($admins as $usr => $pwd) {
+        $existe->execute([$usr]);
+        if ((int)$existe->fetchColumn() === 0) $alta->execute([$usr, password_hash((string)$pwd, PASSWORD_DEFAULT), 'admin']);
     }
 }
 

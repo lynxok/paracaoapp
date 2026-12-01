@@ -6,7 +6,8 @@ Sistema del barrio para controlar los aportes al sereno. Tiene un plano interact
 
 | Tipo | Usuario | Clave | Qué puede hacer |
 |---|---|---|---|
-| Tesorería (admin) | `Tesorera` | la que pongas en `config.php` | Todo: editar lotes, registrar pagos, cargar gastos, ver todos los saldos, respaldos |
+| Administrador | `admin` | la que pongas en `config.php` | Todo: editar lotes, registrar pagos, cargar gastos, ver todos los saldos, respaldos |
+| Tesorería (admin) | `Tesorera` | la que pongas en `config.php` | Lo mismo que `admin` |
 | Consulta (vecinos) | número de lote, por ejemplo `12` | número + `paracao`, por ejemplo `12paracao` | Ver el plano, quién vive en cada lote, el balance general y **solo su propia cuenta** |
 
 Los vecinos no ven los pagos ni las deudas de los demás lotes; en el balance general ven los totales por mes.
@@ -36,8 +37,8 @@ Si abrís `index.html` sin servidor (por ejemplo, haciendo doble clic), funciona
 1. hPanel → **Administrador de archivos** → la carpeta donde quedó el sitio.
 2. Copiá `config.sample.php` como `config.php` y editá:
    - `DB_NAME`, `DB_USER`, `DB_PASS` con los datos del paso 1.
-   - `ADMIN_PASS` con la clave de la tesorería.
-3. Guardá. Entrá al sitio: la primera vez se crean solas las tablas y el usuario `Tesorera`.
+   - En `ADMINS`, las claves de `admin` y de `Tesorera`.
+3. Guardá. Entrá al sitio: la primera vez se crean solas las tablas y los usuarios `admin` y `Tesorera`.
 
 ### 4. Ver la base de datos
 hPanel → **Bases de datos** → **phpMyAdmin**. Tablas:
@@ -46,7 +47,7 @@ hPanel → **Bases de datos** → **phpMyAdmin**. Tablas:
 - `pagos` — un registro por mes pagado: lote, mes, fecha de cobro, monto, nota, quién lo cargó.
 - `gastos` — fecha, concepto, categoría, monto.
 - `config` — cuota mensual y mes de inicio del cobro.
-- `usuarios` — usuario de tesorería con la clave cifrada.
+- `usuarios` — usuarios administradores (`admin`, `Tesorera`) con la clave cifrada.
 
 ## Pasar datos del modo de prueba a la base
 En el modo de prueba, entrá como Tesorera → Plano → **Respaldo** → **Copiar respaldo**. En el sitio de Hostinger, entrá como Tesorera → **Pegar respaldo** → **Cargar respaldo**.

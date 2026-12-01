@@ -318,7 +318,7 @@ async function call(a, body){
 /* Modo de prueba: imita al servidor guardando en este navegador */
 const Local = (() => {
   const KEY = 'altos-paracao-v2', SKEY = 'ap-user-v2';
-  const ADMIN_SHA = '6f5f7c83f03052d5335f4045818f270d861e71ec1411be631ac1380a69d85e4b'; /* clave de la tesorería en modo de prueba (cifrada) */
+const ADMINS = { tesorera:['Tesorera','6f5f7c83f03052d5335f4045818f270d861e71ec1411be631ac1380a69d85e4b'], admin:['admin','cee42a1cc037e5b590ce48dfd755c360c22a587785c609876433305efd06492c'] }; /* claves de modo de prueba (cifradas) */
   const INI_SI = [3,11,47,50,51,52,53,54,55,57,58,59,60,61,62,67,71,78,85,86,87,88,96,102,103,109,110,112,114,115,125,128,129,130,131,132,136,138,150,153,159,160,161,164,170,173,193,195];
   const INI_NO = [7,9,15,69,81,44,45,116,91,93,99,100,101,105,135,140,141,143,145,146,151,154,155,166,167,168,172,174,175,177,178,182,183,184,185,188,189,190,194];
   const get = k => { try { return localStorage.getItem(k) } catch(e){ return null } };
@@ -355,10 +355,11 @@ const Local = (() => {
         const usr = String(b.u||'').trim(), pwd = String(b.p||'');
         let user = null;
         if (/^\d+$/.test(usr) && +usr>=1 && +usr<=TOTAL) { if (pwd.toLowerCase() === (+usr)+'paracao') user = { name:'Lote '+(+usr), rol:'consulta', lote:+usr }; }
-        else if (usr.toLowerCase()==='tesorera' && crypto.subtle) {
+        else if (ADMINS[usr.toLowerCase()] && crypto.subtle) {
+          const [name, sha] = ADMINS[usr.toLowerCase()];
           const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pwd));
           const hex = [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join('');
-          if (hex === ADMIN_SHA) user = { name:'Tesorera', rol:'admin', lote:null };
+          if (hex === sha) user = { name, rol:'admin', lote:null };
         }
         if (!user) err('Usuario o clave incorrectos.',401);
         sput(user); return { user };
