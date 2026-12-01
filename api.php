@@ -26,9 +26,12 @@ require __DIR__ . '/config.php';
 
 const TOTAL_LOTES = 195;
 const ESTADOS = ['si', 'no', 'nd'];
+/* Estados iniciales de la primera versión (numeración mal leída de la foto), para corregir lotes que nadie editó */
+const V1_SI = [3,11,47,50,51,52,53,54,55,57,58,59,60,61,62,67,71,78,85,86,87,88,96,102,103,109,110,112,114,115,125,128,129,130,131,132,136,138,150,153,159,160,161,164,170,173,193,195];
+const V1_NO = [7,9,15,69,81,44,45,116,91,93,99,100,101,105,135,140,141,143,145,146,151,154,155,166,167,168,172,174,175,177,178,182,183,184,185,188,189,190,194];
 /* Estado inicial según el plano en papel (amarillo = aportan, X = viven y no aportan, resto = sin habitar). */
-const INI_SI = [3,11,47,50,51,52,53,54,55,57,58,59,60,61,62,67,71,78,85,86,87,88,96,102,103,109,110,112,114,115,125,128,129,130,131,132,136,138,150,153,159,160,161,164,170,173,193,195];
-const INI_NO = [7,9,15,69,81,44,45,116,91,93,99,100,101,105,135,140,141,143,145,146,151,154,155,166,167,168,172,174,175,177,178,182,183,184,185,188,189,190,194];
+const INI_SI = [3,11,49,52,53,54,55,56,57,58,59,60,61,62,63,67,71,78,85,86,87,88,96,102,103,109,110,111,112,114,115,125,129,130,131,132,134,136,138,153,159,160,161,164,170,173,193,195];
+const INI_NO = [5,9,15,69,81,90,93,94,95,97,98,99,105,44,45,116,135,137,139,140,142,145,146,150,152,154,155,158,167,168,169,47,172,174,175,177,181,182,183,184,187,188,189,190,194];
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -95,6 +98,19 @@ function migrate(PDO $pdo): void {
         for ($n = 1; $n <= TOTAL_LOTES; $n++) {
             $st->execute([$n, in_array($n, INI_SI, true) ? 'si' : (in_array($n, INI_NO, true) ? 'no' : 'nd'), '', '', ahora()]);
         }
+    }
+    // Plano v2: corrige los estados iniciales que quedaron en el número equivocado, solo en lotes sin pagos y sin editar
+    $v = $pdo->query("SELECT v FROM config WHERE k = 'plano_v2'")->fetchColumn();
+    if ($v === false) {
+        $pag = []; foreach ($pdo->query('SELECT DISTINCT lote FROM pagos') as $r) $pag[(int)$r['lote']] = true;
+        $up = $pdo->prepare('UPDATE lotes SET st = ? WHERE n = ? AND st = ?'); $c = 0;
+        for ($n = 1; $n <= TOTAL_LOTES; $n++) {
+            if (!empty($pag[$n])) continue;
+            $viejo = in_array($n, V1_SI, true) ? 'si' : (in_array($n, V1_NO, true) ? 'no' : 'nd');
+            $nuevo = in_array($n, INI_SI, true) ? 'si' : (in_array($n, INI_NO, true) ? 'no' : 'nd');
+            if ($viejo !== $nuevo) { $up->execute([$nuevo, $n, $viejo]); $c += $up->rowCount(); }
+        }
+        $pdo->prepare('REPLACE INTO config (k, v) VALUES (?,?)')->execute(['plano_v2', date('Y-m-d H:i:s') . " ($c lotes)"]);
     }
     // Crea los usuarios de tesorería que falten (nunca pisa una clave ya cambiada)
     $admins = defined('ADMINS') ? ADMINS : [];
