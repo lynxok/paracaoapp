@@ -1,4 +1,4 @@
-# Altos del Paracao · Sereno
+# Altos del Paracao 2 · Sereno
 
 Sistema del barrio para controlar los aportes al sereno. Tiene un plano interactivo de los 195 lotes, registro de pagos por mes, carga de gastos, balance mensual y saldos de cada vecino.
 

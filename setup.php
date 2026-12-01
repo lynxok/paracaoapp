@@ -50,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 ?><!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>Configurar · Altos del Paracao</title>
+<title>Configurar · Altos del Paracao 2</title>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font:16px/1.5 Nunito,system-ui,sans-serif;color:#1e3a2f;background:radial-gradient(600px 400px at 15% 20%,#d4f0dc,transparent 70%),radial-gradient(500px 380px at 85% 80%,#e6e0f7,transparent 70%),#eef6ef}

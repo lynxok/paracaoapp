@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Altos del Paracao · Sereno</title>
+<title>Altos del Paracao 2 · Sereno</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -139,7 +139,7 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
 <section id="login">
   <form class="card" id="lf" autocomplete="on">
     <svg width="72" height="44" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -6 62 20 Q32 46 2 20Z" fill="#fff" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="10" fill="#7fc08f" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="4.5" fill="#1e3a2f"/><circle cx="35" cy="17" r="1.8" fill="#fff"/></svg>
-    <h1>Altos del Paracao</h1>
+    <h1>Altos del Paracao 2</h1>
     <p>Aportes al sereno del barrio.</p>
     <div class="minimap" aria-hidden="true" id="mini"></div>
     <label for="u">Usuario</label>
@@ -155,7 +155,7 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
 
 <div id="app">
   <header>
-    <h1><svg width="38" height="24" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -6 62 20 Q32 46 2 20Z" fill="#fff" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="10" fill="#7fc08f" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="4.5" fill="#1e3a2f"/></svg>Altos del Paracao · Sereno</h1>
+    <h1><svg width="38" height="24" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -6 62 20 Q32 46 2 20Z" fill="#fff" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="10" fill="#7fc08f" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="4.5" fill="#1e3a2f"/></svg>Altos del Paracao 2 · Sereno</h1>
     <div class="who"><span class="chip" id="who"></span><button id="out" type="button">Salir</button></div>
   </header>
   <div class="banner" id="demo" hidden>Modo de prueba: los datos se guardan solo en este navegador. En el sitio de Hostinger se guardan en la base de datos.</div>
@@ -305,6 +305,11 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
       <div class="mailgrid">
         <div><label for="md">Envío automático</label><select id="md"><option value="0">Desactivado</option></select></div>
         <div><label class="chk" for="mp" style="margin-top:42px"><input id="mp" type="checkbox"> Avisar al vecino cuando se registra su pago</label></div>
+      </div>
+      <div class="mailgrid">
+        <div><label for="pal">Alias para transferir (va en los recordatorios)</label><input id="pal" autocomplete="off"></div>
+        <div><label for="pti">Titular de la cuenta</label><input id="pti" autocomplete="off"></div>
+        <div><label for="pwa">WhatsApp para comprobantes</label><input id="pwa" inputmode="tel" autocomplete="off" placeholder="351-2560644"></div>
       </div>
       <label class="chk" for="mc" style="margin-top:12px"><input id="mc" type="checkbox"> Enviar el <b>cierre de mes</b> el último día de cada mes (21 h): balance del barrio + la cuenta de cada lote</label>
       <div class="row" style="max-width:420px"><button type="button" id="ms">Guardar configuración</button></div>
@@ -826,7 +831,7 @@ async function loadMail(){
   $('gwarn').hidden = !!S.cfg.gmail_ok || isAdmin();
   $('gu').value = S.cfg.gmail_usuario || ''; $('gp').value = ''; $('gp').placeholder = S.cfg.gmail_ok ? 'guardada ✓ (dejá vacío para no cambiarla)' : 'xxxx xxxx xxxx xxxx';
   $('gst').innerHTML = S.cfg.gmail_ok ? `<span class="ok">· configurada</span>` : `<span class="neg">· sin configurar: los correos no van a salir</span>`;
-  $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago; $('mc').checked = !!S.cfg.cierre_on;
+  $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago; $('mc').checked = !!S.cfg.cierre_on; $('pal').value = S.cfg.pago_alias || ''; $('pti').value = S.cfg.pago_titular || ''; $('pwa').value = S.cfg.pago_whatsapp || '';
   $('ncc').textContent = S.cfg.con_correo || 0; if (!$('cm').value) $('cm').value = MES;
   try { R = await call('recordatorios'); } catch(e){ $('rsum').textContent = e.message; return; }
   const con = R.deudores.filter(d=>d.email), sin = R.deudores.filter(d=>!d.email);
@@ -854,7 +859,7 @@ $('rs').onclick = async () => {
   await loadMail();
 };
 $('ms').onclick = async () => {
-  if (await act('correo_cfg', { dia_auto:+$('md').value, aviso_pago:$('mp').checked, cierre_on:$('mc').checked }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
+  if (await act('correo_cfg', { dia_auto:+$('md').value, aviso_pago:$('mp').checked, cierre_on:$('mc').checked, pago_alias:$('pal').value.trim(), pago_titular:$('pti').value.trim(), pago_whatsapp:$('pwa').value.trim() }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
 };
 async function vista(tipo){
   try { const r = await call('correo_ejemplo', { tipo, mes:$('cm').value }); $('pv').srcdoc = r.html; $('pvt').textContent = `Así le llega al lote ${r.lote}${tipo==='cierre' ? ' · cierre de ' + mLab($('cm').value || MES) : ' · recordatorio'}`; $('pvw').hidden = false; $('pvw').scrollIntoView({behavior:'smooth',block:'nearest'}); }
