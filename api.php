@@ -40,7 +40,7 @@ function out($data, int $code = 200): void { http_response_code($code); echo jso
 function fail(string $msg, int $code = 400): void { out(['error' => $msg], $code); }
 
 /* ---------- Tarea programada (cron.php) ---------- */
-if (PHP_SAPI === 'cli') { if (defined('SERENO_CRON')) cronRecordatorios(); exit; }
+if (PHP_SAPI === 'cli') { if (defined('SERENO_CRON')) { (($_SERVER['argv'][1] ?? '') === 'cierre') ? cronCierre() : cronRecordatorios(); } exit; }
 
 /* ---------- Sesión ---------- */
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
@@ -145,7 +145,7 @@ function cfgGet(string $k, string $def = ''): string { $st = db()->prepare('SELE
 function cfgSet(string $k, string $v): void { db()->prepare('REPLACE INTO config (k, v) VALUES (?,?)')->execute([$k, $v]); }
 function esCorreo($v): bool { return is_string($v) && strlen($v) <= 190 && !preg_match('/[\r\n]/', $v) && filter_var($v, FILTER_VALIDATE_EMAIL) !== false; }
 function remitente(): string { $r = cfgGet('remitente'); return esCorreo($r) ? $r : 'sereno@lnx.com.ar'; }
-function plata(float $n): string { return '$' . number_format($n, 0, ',', '.'); }
+function plata(float $n): string { return ($n < 0 ? '-' : '') . '$' . number_format(abs($n), 0, ',', '.'); }
 function nombreMes(string $m): string { $n = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']; return $n[(int)substr($m, 5, 2) - 1] . ' ' . substr($m, 0, 4); }
 function saludo(string $vecinos): string { $p = trim(explode("\n", trim($vecinos))[0]); return $p !== '' ? $p : 'vecino/a'; }
 function urlSitio(): string { return cfgGet('url', ''); }
@@ -185,23 +185,28 @@ function smtpEnviar(string $user, string $pass, string $to, string $mensaje): st
     return $err;
 }
 
-function enviarCorreo(string $to, string $asunto, string $texto, string $tipo, int $lote = 0, ?string &$error = null): bool {
+function enviarCorreo(string $to, string $asunto, string $texto, string $tipo, int $lote = 0, ?string &$error = null, ?string $html = null): bool {
     if (!esCorreo($to)) { $error = 'Correo no válido.'; return false; }
-    $texto .= "\n\n--\nTesorería Altos del Paracao\n" . (urlSitio() ? urlSitio() . "\n" : '');
+    $texto .= "\n\n--\nTesorería Altos del Paracao\n";
+    $limite = 'b' . uid();
+    $cuerpoTxt = rtrim(chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $texto))), 76, "\r\n"));
+    $tipoCont = $html === null ? "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64" : "Content-Type: multipart/alternative; boundary=\"$limite\"";
+    $cuerpo = $html === null ? $cuerpoTxt
+        : "--$limite\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n$cuerpoTxt\r\n"
+        . "--$limite\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . rtrim(chunk_split(base64_encode($html), 76, "\r\n")) . "\r\n--$limite--";
     $nombre = '=?UTF-8?B?' . base64_encode('Tesorería Altos del Paracao') . '?=';
     $asuntoEnc = mb_encode_mimeheader($asunto, 'UTF-8', 'B');
     $gu = gmailUsuario(); $gp = $gu ? gmailClave() : '';
     if ($gu && $gp) {
         $host = preg_replace('/[^a-z0-9.-]/i', '', substr(strrchr($gu, '@'), 1));
         $msg = "Date: " . date('r') . "\r\nFrom: $nombre <$gu>\r\nTo: <$to>\r\nReply-To: $gu\r\nSubject: $asuntoEnc\r\n"
-             . "Message-ID: <" . uid() . "@$host>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-             . rtrim(chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $texto))), 76, "\r\n"));
+             . "Message-ID: <" . uid() . "@$host>\r\nMIME-Version: 1.0\r\n$tipoCont\r\n\r\n" . $cuerpo;
         $error = smtpEnviar($gu, $gp, $to, $msg);
         $ok = $error === '';
     } else {
         $from = remitente();
-        $h = "From: $nombre <$from>\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n";
-        $ok = @mail($to, $asuntoEnc, $texto, $h, '-f' . $from);
+        $hd = "From: $nombre <$from>\r\nReply-To: $from\r\nMIME-Version: 1.0\r\n$tipoCont\r\n";
+        $ok = @mail($to, $asuntoEnc, $cuerpo, $hd, '-f' . $from);
         $error = $ok ? '' : 'El hosting no pudo enviar el correo (configurá Gmail).';
     }
     db()->prepare('INSERT INTO envios (id, fecha, lote, email, tipo, ok, detalle) VALUES (?,?,?,?,?,?,?)')
@@ -231,7 +236,6 @@ function textoRecordatorio(array $d): string {
         . "Según nuestros registros " . ($k === 1 ? 'queda pendiente 1 mes' : "quedan pendientes $k meses") . ": " . implode(', ', array_map('nombreMes', $d['meses'])) . ".\n"
         . "Total pendiente: " . plata($d['monto']) . " (cuota mensual " . plata((float)cfgGet('cuota', '0')) . ").\n\n"
         . "Si ya pagaste, respondé este correo y lo corregimos.\n"
-        . (urlSitio() ? "Podés ver tu cuenta en " . urlSitio() . " (usuario: {$d['lote']}).\n" : '')
         . "\n¡Gracias por cuidar el barrio!";
 }
 function recienteEnviado(int $lote, int $dias): bool {
@@ -245,11 +249,125 @@ function cronRecordatorios(): void {
     $n = 0;
     foreach (deudores() as $d) {
         if (!esCorreo($d['email']) || recienteEnviado($d['lote'], 20)) continue;
-        if (enviarCorreo($d['email'], "Recordatorio: aporte al sereno · lote {$d['lote']}", textoRecordatorio($d), 'automatico', $d['lote'])) $n++;
+        [$html, $txt] = correoRecordatorio($d);
+        if (enviarCorreo($d['email'], "Recordatorio: aporte al sereno · lote {$d['lote']}", $txt, 'automatico', $d['lote'], $e, $html)) $n++;
         usleep(300000);
     }
     cfgSet('ultimo_auto', date('Y-m'));
     registrar('recordatorio_auto', "$n correos enviados");
+}
+
+/* ---------- Correos con diseño (sin links): tarjetas HTML + texto plano ---------- */
+function h(string $t): string { return htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); }
+function cuotaActual(): float { return (float)cfgGet('cuota', '0'); }
+
+/* Situación de un lote al cierre del mes $m (meses adeudados desde el inicio hasta $m) */
+function situacionLote(int $n, string $m): array {
+    $cuota = cuotaActual(); $ini = cfgGet('inicio', date('Y-m'));
+    $meses = []; if ($cuota > 0 && esMes($ini)) for ($x = $ini; $x <= $m && count($meses) < 600; $x = addMes($x, 1)) $meses[] = $x;
+    $st = db()->prepare('SELECT mes, monto FROM pagos WHERE lote = ?'); $st->execute([$n]);
+    $pag = []; $tot = 0.0; foreach ($st as $r) { $pag[$r['mes']] = true; $tot += (float)$r['monto']; }
+    $adeuda = array_values(array_filter($meses, fn($x) => empty($pag[$x])));
+    return ['meses' => $adeuda, 'monto' => max(0, count($meses) * $cuota - $tot), 'pagoMes' => !empty($pag[$m])];
+}
+/* Números del barrio para el mes $m */
+function balanceMes(string $m): array {
+    $q = fn(string $sql, array $p) => (function () use ($sql, $p) { $st = db()->prepare($sql); $st->execute($p); return (float)$st->fetchColumn(); })();
+    $desde = "$m-01"; $hasta = date('Y-m-t', strtotime($desde));
+    $ing = $q('SELECT COALESCE(SUM(monto),0) FROM pagos WHERE fecha BETWEEN ? AND ?', [$desde, $hasta]);
+    $gas = $q('SELECT COALESCE(SUM(monto),0) FROM gastos WHERE fecha BETWEEN ? AND ?', [$desde, $hasta]);
+    $caja = $q('SELECT COALESCE(SUM(monto),0) FROM pagos WHERE fecha <= ?', [$hasta]) - $q('SELECT COALESCE(SUM(monto),0) FROM gastos WHERE fecha <= ?', [$hasta]);
+    $cats = []; $st = db()->prepare('SELECT cat, SUM(monto) t FROM gastos WHERE fecha BETWEEN ? AND ? GROUP BY cat ORDER BY t DESC'); $st->execute([$desde, $hasta]);
+    foreach ($st as $r) $cats[] = [(string)$r['cat'], (float)$r['t']];
+    $ap = (int)db()->query("SELECT COUNT(*) FROM lotes WHERE st = 'si'")->fetchColumn();
+    $hab = (int)db()->query("SELECT COUNT(*) FROM lotes WHERE st IN ('si','no')")->fetchColumn();
+    $st = db()->prepare('SELECT COUNT(DISTINCT lote) FROM pagos WHERE mes = ?'); $st->execute([$m]); $pagaron = (int)$st->fetchColumn();
+    return compact('ing', 'gas', 'caja', 'cats', 'ap', 'hab', 'pagaron') + ['res' => $ing - $gas];
+}
+
+function plantilla(string $titulo, string $sub, string $cuerpo): string {
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
+        . '<body style="margin:0;padding:0;background:#eef6ef;font-family:Arial,Helvetica,sans-serif;color:#1e3a2f">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef6ef"><tr><td align="center" style="padding:24px 12px">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fbfdf9;border:1px solid #c7dccb;border-radius:18px;overflow:hidden">'
+        . '<tr><td style="background:#2f6b4f;padding:22px 26px;color:#ffffff">'
+        . '<div style="font-size:13px;letter-spacing:.5px;opacity:.85">ALTOS DEL PARACAO · SERENO</div>'
+        . '<div style="font-size:24px;font-weight:bold;margin-top:4px">' . h($titulo) . '</div>'
+        . ($sub !== '' ? '<div style="font-size:14px;opacity:.9;margin-top:2px">' . h($sub) . '</div>' : '')
+        . '</td></tr><tr><td style="padding:22px 26px">' . $cuerpo . '</td></tr>'
+        . '<tr><td style="padding:14px 26px 22px;font-size:12px;color:#5d7a6b;border-top:1px solid #dcebdf">Tesorería Altos del Paracao · Si tenés dudas o ya pagaste, respondé este correo.</td></tr>'
+        . '</table></td></tr></table></body></html>';
+}
+function tarjetaDeuda(int $n, array $s): string {
+    if (!$s['meses']) return '<div style="background:#e3f2e6;border-radius:14px;padding:18px;text-align:center">'
+        . '<div style="font-size:14px;color:#5d7a6b">Lote ' . $n . '</div><div style="font-size:26px;font-weight:bold;color:#2f7d4f;margin-top:4px">✓ Estás al día</div>'
+        . '<div style="font-size:14px;color:#5d7a6b;margin-top:4px">¡Gracias por cuidar el barrio!</div></div>';
+    $filas = ''; $cuota = cuotaActual();
+    foreach (array_slice($s['meses'], 0, 12) as $m) $filas .= '<tr><td style="padding:7px 0;border-bottom:1px dashed #eeb0a8">' . h(ucfirst(nombreMes($m))) . '</td><td align="right" style="padding:7px 0;border-bottom:1px dashed #eeb0a8">' . h(plata($cuota)) . '</td></tr>';
+    if (count($s['meses']) > 12) $filas .= '<tr><td colspan="2" style="padding:7px 0;color:#5d7a6b">y ' . (count($s['meses']) - 12) . ' meses más</td></tr>';
+    return '<div style="background:#fbdcd8;border-radius:14px;padding:18px">'
+        . '<div style="font-size:14px;color:#7a4440">Lote ' . $n . ' · ' . count($s['meses']) . (count($s['meses']) === 1 ? ' mes pendiente' : ' meses pendientes') . '</div>'
+        . '<div style="font-size:30px;font-weight:bold;color:#b94a40;margin:4px 0 10px">' . h(plata($s['monto'])) . '</div>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:#1e3a2f">' . $filas
+        . '<tr><td style="padding:9px 0 0;font-weight:bold">Total a pagar</td><td align="right" style="padding:9px 0 0;font-weight:bold">' . h(plata($s['monto'])) . '</td></tr></table></div>';
+}
+function tarjetaBalance(string $m, array $b): string {
+    $celda = fn($l, $v, $c = '#1e3a2f') => '<td width="50%" style="padding:6px"><div style="background:#e3f2e6;border-radius:12px;padding:12px"><div style="font-size:12px;color:#5d7a6b">' . h($l) . '</div><div style="font-size:20px;font-weight:bold;color:' . $c . '">' . h($v) . '</div></div></td>';
+    $cats = '';
+    foreach ($b['cats'] as [$c, $t]) $cats .= '<tr><td style="padding:5px 0;border-bottom:1px solid #dcebdf">' . h($c) . '</td><td align="right" style="padding:5px 0;border-bottom:1px solid #dcebdf">' . h(plata($t)) . '</td></tr>';
+    $pct = $b['ap'] ? round($b['pagaron'] / $b['ap'] * 100) : 0;
+    return '<div style="font-size:16px;font-weight:bold;margin:22px 0 6px">Cómo cerró el barrio en ' . h(nombreMes($m)) . '</div>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' . $celda('Ingresos', plata($b['ing'])) . $celda('Gastos', plata($b['gas'])) . '</tr><tr>'
+        . $celda('Resultado del mes', plata($b['res']), $b['res'] < 0 ? '#b94a40' : '#2f7d4f') . $celda('Saldo en caja', plata($b['caja'])) . '</tr></table>'
+        . '<div style="font-size:14px;color:#5d7a6b;margin:10px 0 4px">Pagaron ' . $b['pagaron'] . ' de ' . $b['ap'] . ' casas que aportan</div>'
+        . '<div style="background:#dcebdf;border-radius:6px;height:10px"><div style="background:#7fc08f;border-radius:6px;height:10px;width:' . min(100, $pct) . '%"></div></div>'
+        . ($cats ? '<div style="font-size:14px;font-weight:bold;margin:16px 0 4px">En qué se gastó</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px">' . $cats . '</table>' : '');
+}
+function correoCierre(int $n, string $vecinos, string $m): array {
+    $s = situacionLote($n, $m); $b = balanceMes($m);
+    $html = plantilla('Cierre de ' . nombreMes($m), 'Resumen del mes y tu cuenta',
+        '<p style="margin:0 0 14px;font-size:15px">Hola ' . h(saludo($vecinos)) . ', te compartimos el cierre del mes del aporte al sereno.</p>' . tarjetaDeuda($n, $s) . tarjetaBalance($m, $b));
+    $txt = "Hola " . saludo($vecinos) . ":\n\nCierre de " . nombreMes($m) . " · Lote $n\n"
+        . ($s['meses'] ? "Pendiente: " . plata($s['monto']) . " (" . implode(', ', array_map('nombreMes', $s['meses'])) . ")\n" : "Estás al día. ¡Gracias!\n")
+        . "\nEl barrio en " . nombreMes($m) . ": ingresos " . plata($b['ing']) . ", gastos " . plata($b['gas']) . ", saldo en caja " . plata($b['caja']) . ".\n"
+        . "Pagaron {$b['pagaron']} de {$b['ap']} casas que aportan.";
+    return [$html, $txt];
+}
+function correoRecordatorio(array $d): array {
+    $s = ['meses' => $d['meses'], 'monto' => $d['monto']];
+    $html = plantilla('Recordatorio de aporte', 'Lote ' . $d['lote'],
+        '<p style="margin:0 0 14px;font-size:15px">Hola ' . h(saludo($d['vecinos'])) . ', según nuestros registros tenés meses pendientes del aporte al sereno.</p>' . tarjetaDeuda($d['lote'], $s)
+        . '<p style="margin:16px 0 0;font-size:14px;color:#5d7a6b">Si ya pagaste, respondé este correo y lo corregimos.</p>');
+    return [$html, textoRecordatorio($d)];
+}
+function correoRecibo(int $n, string $vecinos, array $meses, float $total, string $fecha): array {
+    $filas = ''; foreach ($meses as $m) $filas .= '<tr><td style="padding:6px 0;border-bottom:1px dashed #7fc08f">' . h(ucfirst(nombreMes($m))) . '</td><td align="right" style="padding:6px 0;border-bottom:1px dashed #7fc08f">✓ pagado</td></tr>';
+    $html = plantilla('¡Recibimos tu pago!', 'Lote ' . $n,
+        '<p style="margin:0 0 14px;font-size:15px">Hola ' . h(saludo($vecinos)) . ', registramos tu pago del aporte al sereno. ¡Gracias!</p>'
+        . '<div style="background:#e3f2e6;border-radius:14px;padding:18px"><div style="font-size:14px;color:#5d7a6b">Total pagado · ' . h(date('d/m/Y', strtotime($fecha))) . '</div>'
+        . '<div style="font-size:30px;font-weight:bold;color:#2f7d4f;margin:4px 0 10px">' . h(plata($total)) . '</div>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px">' . $filas . '</table></div>');
+    $txt = "Hola " . saludo($vecinos) . ":\n\nRegistramos tu pago del aporte al sereno del lote $n.\n\nMeses: " . implode(', ', array_map('nombreMes', $meses)) . "\nTotal: " . plata($total) . "\nFecha de cobro: " . date('d/m/Y', strtotime($fecha)) . "\n\n¡Gracias!";
+    return [$html, $txt];
+}
+/* Aportantes con correo (los únicos que reciben cierres) */
+function aportantesConCorreo(): array {
+    return array_values(array_filter(db()->query("SELECT n, vecinos, email FROM lotes WHERE st = 'si' ORDER BY n")->fetchAll(), fn($r) => esCorreo((string)$r['email'])));
+}
+function enviarCierre(string $m, string $tipo): array {
+    $ok = 0; $mal = 0;
+    foreach (aportantesConCorreo() as $r) {
+        [$html, $txt] = correoCierre((int)$r['n'], (string)$r['vecinos'], $m);
+        enviarCorreo((string)$r['email'], 'Cierre de ' . nombreMes($m) . ' · lote ' . $r['n'], $txt, $tipo, (int)$r['n'], $e, $html) ? $ok++ : $mal++;
+        usleep(250000);
+    }
+    return [$ok, $mal];
+}
+function cronCierre(): void {
+    if (cfgGet('cierre_on', '1') !== '1' || date('j') !== date('t') || cfgGet('ultimo_cierre') === date('Y-m')) return;
+    [$ok, $mal] = enviarCierre(date('Y-m'), 'cierre');
+    cfgSet('ultimo_cierre', date('Y-m'));
+    registrar('cierre_auto', nombreMes(date('Y-m')) . ": $ok enviados" . ($mal ? ", $mal fallidos" : ''));
 }
 
 /* ---------- Estado completo (filtrado según el usuario) ---------- */
@@ -276,7 +394,7 @@ function estado(array $u): array {
         if ($r['k'] === 'cuota') $cfg['cuota'] = (float)$r['v'];
         if ($r['k'] === 'inicio' && esMes($r['v'])) $cfg['inicio'] = $r['v'];
     }
-    if ($u['rol'] === 'admin') $cfg += ['gmail_usuario' => gmailUsuario(), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== '', 'remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto')];
+    if ($u['rol'] === 'admin') $cfg += ['gmail_usuario' => gmailUsuario(), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== '', 'remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto'), 'cierre_on' => cfgGet('cierre_on', '1') === '1', 'ultimo_cierre' => cfgGet('ultimo_cierre'), 'con_correo' => count(aportantesConCorreo())];
     return ['lotes' => $lotes, 'pagos' => $pagos, 'gastos' => $gastos, 'cfg' => $cfg];
 }
 
@@ -348,10 +466,9 @@ switch ($a) {
         if (cfgGet('aviso_pago', '1') === '1') {
             $st = db()->prepare('SELECT vecinos, email FROM lotes WHERE n = ?'); $st->execute([(int)$n]); $l = $st->fetch();
             if ($l && esCorreo((string)$l['email'])) {
-                $ms = []; for ($i = 0; $i < $k; $i++) $ms[] = nombreMes(addMes($mes, $i));
-                enviarCorreo((string)$l['email'], "Recibimos tu pago · lote $n",
-                    "Hola " . saludo((string)$l['vecinos']) . ":\n\nRegistramos tu pago del aporte al sereno del lote $n.\n\n"
-                    . "Meses: " . implode(', ', $ms) . "\nTotal: " . plata($monto * $k) . "\nFecha de cobro: " . date('d/m/Y', strtotime($fecha)) . "\n\n¡Gracias!", 'aviso_pago', (int)$n);
+                $ms = []; for ($i = 0; $i < $k; $i++) $ms[] = addMes($mes, $i);
+                [$html, $txt] = correoRecibo((int)$n, (string)$l['vecinos'], $ms, $monto * $k, $fecha);
+                enviarCorreo((string)$l['email'], "Recibimos tu pago · lote $n", $txt, 'aviso_pago', (int)$n, $e, $html);
             }
         }
         out(estado(yo()));
@@ -460,7 +577,8 @@ switch ($a) {
         if (isset($in['remitente'])) { if (!esCorreo($in['remitente'])) fail('El correo remitente no es válido.'); cfgSet('remitente', (string)$in['remitente']); }
         if (isset($in['dia_auto'])) cfgSet('dia_auto', (string)max(0, min(28, (int)$in['dia_auto'])));
         if (isset($in['aviso_pago'])) cfgSet('aviso_pago', $in['aviso_pago'] ? '1' : '0');
-        registrar('config_correo', json_encode(array_intersect_key($in, ['remitente' => 1, 'dia_auto' => 1, 'aviso_pago' => 1])));
+        if (isset($in['cierre_on'])) cfgSet('cierre_on', $in['cierre_on'] ? '1' : '0');
+        registrar('config_correo', json_encode(array_intersect_key($in, ['remitente' => 1, 'dia_auto' => 1, 'aviso_pago' => 1, 'cierre_on' => 1])));
         out(estado(yo()));
 
     case 'correo_prueba':
@@ -484,6 +602,25 @@ switch ($a) {
         registrar('gmail', "Configuró $gu");
         out(estado(yo()));
 
+    case 'correo_ejemplo':
+        soloAdmin();
+        $m = esMes($in['mes'] ?? '') ? $in['mes'] : date('Y-m');
+        $ap = aportantesConCorreo(); $r = $ap[0] ?? (db()->query("SELECT n, vecinos FROM lotes WHERE st = 'si' ORDER BY n LIMIT 1")->fetch() ?: ['n' => 1, 'vecinos' => 'Vecino de ejemplo']);
+        if (($in['tipo'] ?? '') === 'recordatorio') {
+            $dd = deudores(); if ($dd) { [$html] = correoRecordatorio($dd[0]); out(['html' => $html, 'lote' => $dd[0]['lote']]); }
+            $s = situacionLote((int)$r['n'], date('Y-m'));
+            [$html] = correoRecordatorio(['lote' => (int)$r['n'], 'vecinos' => (string)$r['vecinos'], 'meses' => $s['meses'] ?: [date('Y-m')], 'monto' => $s['monto'] ?: cuotaActual()]);
+        } else [$html] = correoCierre((int)$r['n'], (string)$r['vecinos'], $m);
+        out(['html' => $html, 'lote' => (int)$r['n']]);
+
+    case 'cierre_enviar':
+        soloAdmin();
+        $m = esMes($in['mes'] ?? '') ? $in['mes'] : date('Y-m');
+        if ($m > date('Y-m')) fail('Ese mes todavía no empezó.');
+        [$ok, $mal] = enviarCierre($m, 'cierre');
+        registrar('cierre_manual', nombreMes($m) . ": $ok enviados" . ($mal ? ", $mal fallidos" : ''));
+        out(['ok' => $ok, 'fallidos' => $mal]);
+
     case 'recordatorios':
         soloAdmin();
         $env = db()->query('SELECT fecha, lote, email, tipo, ok FROM envios ORDER BY fecha DESC LIMIT 60')->fetchAll();
@@ -497,7 +634,8 @@ switch ($a) {
         foreach (deudores() as $d) {
             if (!in_array($d['lote'], $pedidos, true) || !esCorreo($d['email'])) continue;
             if (recienteEnviado($d['lote'], 1)) { $salt++; continue; } // evita mandar dos veces el mismo día
-            enviarCorreo($d['email'], "Recordatorio: aporte al sereno · lote {$d['lote']}", textoRecordatorio($d), 'recordatorio', $d['lote']) ? $ok++ : $mal++;
+            [$html, $txt] = correoRecordatorio($d);
+            enviarCorreo($d['email'], "Recordatorio: aporte al sereno · lote {$d['lote']}", $txt, 'recordatorio', $d['lote'], $e, $html) ? $ok++ : $mal++;
             usleep(250000);
         }
         registrar('recordatorios', "$ok enviados" . ($mal ? ", $mal fallidos" : '') . ($salt ? ", $salt ya avisados hoy" : ''));

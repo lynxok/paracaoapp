@@ -276,7 +276,7 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
       </div>
     </div>
     <div class="box" data-adm data-api id="mailbox">
-      <div class="hd"><h2>Recordatorios por correo</h2><span class="sub">Solo a lotes que aportan, deben meses y tienen correo cargado</span></div>
+      <div class="hd"><h2>Recordatorios por correo</h2><span class="sub">Solo a lotes que aportan y tienen correo cargado · <b id="ncc">0</b> con correo</span></div>
       <div class="acct" style="margin-top:6px">
         <b>Cuenta de Gmail que envía los correos</b> <span id="gst" class="sub"></span>
         <div class="mailgrid">
@@ -297,13 +297,22 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
         <div><label for="md">Envío automático</label><select id="md"><option value="0">Desactivado</option></select></div>
         <div><label class="chk" for="mp" style="margin-top:42px"><input id="mp" type="checkbox"> Avisar al vecino cuando se registra su pago</label></div>
       </div>
+      <label class="chk" for="mc" style="margin-top:12px"><input id="mc" type="checkbox"> Enviar el <b>cierre de mes</b> el último día de cada mes (21 h): balance del barrio + la cuenta de cada lote</label>
       <div class="row" style="max-width:420px"><button type="button" id="ms">Guardar configuración</button></div>
       <div class="hint" id="mm" role="status"></div>
       <div class="mailgrid" style="margin-top:10px">
         <div><label for="mt">Probar envío a</label><input id="mt" type="email" placeholder="tu@correo.com"></div>
         <div style="align-self:end"><button type="button" id="mtb" style="width:100%">Enviar correo de prueba</button></div>
       </div>
-      <h2 style="font-size:18px;margin-top:22px">Para enviar ahora</h2>
+      <h2 style="font-size:18px;margin-top:22px">Cierre de mes</h2>
+      <div class="mailgrid">
+        <div><label for="cm">Mes</label><input id="cm" type="month"></div>
+        <div style="align-self:end"><button type="button" id="cv" style="width:100%">Ver cómo se ve</button></div>
+        <div style="align-self:end"><button type="button" class="pri" id="cs" style="width:100%">Enviar cierre ahora</button></div>
+      </div>
+      <div class="hint" id="cmsg2" role="status"></div>
+      <div id="pvw" hidden style="margin-top:10px"><div class="hd"><span class="sub" id="pvt"></span><button type="button" id="pvx" style="min-height:34px">Cerrar vista</button></div><iframe id="pv" sandbox="" title="Vista previa del correo" style="width:100%;height:760px;border:1px solid var(--line);border-radius:14px;background:#eef6ef"></iframe></div>
+      <h2 style="font-size:18px;margin-top:22px">Recordatorio a los que deben <button type="button" id="rv" style="min-height:34px;font-size:13px;margin-left:8px">Ver cómo se ve</button></h2>
       <div id="rsum" class="sub"></div>
       <div class="scroll"><table class="stack" id="rt"></table></div>
       <div class="row" style="max-width:420px"><button type="button" class="pri" id="rs">Enviar recordatorios</button></div>
@@ -729,7 +738,8 @@ async function loadMail(){
   if (!isAdmin() || MODE !== 'api') return;
   $('gu').value = S.cfg.gmail_usuario || ''; $('gp').value = ''; $('gp').placeholder = S.cfg.gmail_ok ? 'guardada ✓ (dejá vacío para no cambiarla)' : 'xxxx xxxx xxxx xxxx';
   $('gst').innerHTML = S.cfg.gmail_ok ? `<span class="ok">· configurada</span>` : `<span class="neg">· sin configurar: los correos no van a salir</span>`;
-  $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago;
+  $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago; $('mc').checked = !!S.cfg.cierre_on;
+  $('ncc').textContent = S.cfg.con_correo || 0; if (!$('cm').value) $('cm').value = MES;
   try { R = await call('recordatorios'); } catch(e){ $('rsum').textContent = e.message; return; }
   const con = R.deudores.filter(d=>d.email), sin = R.deudores.filter(d=>!d.email);
   $('rsum').innerHTML = !S.cfg.cuota ? 'Primero cargá la cuota mensual.' :
@@ -739,7 +749,7 @@ async function loadMail(){
     con.map(d=>`<tr class="ckrow"><td><input type="checkbox" data-l="${d.lote}" ${d.reciente?'':'checked'} aria-label="Enviar al lote ${d.lote}"></td><td>${d.lote}</td><td>${esc(vec(d.lote))||'—'}</td><td>${esc(d.email)}${d.reciente?' <span class="sub">(ya avisado hoy)</span>':''}</td><td>${d.meses.length}</td><td class="num neg">${money(d.monto)}</td></tr>`).join('')
   }</tbody>` : '';
   updRs();
-  const T = { recordatorio:'Recordatorio', automatico:'Automático', aviso_pago:'Aviso de pago', prueba:'Prueba' };
+  const T = { recordatorio:'Recordatorio', automatico:'Recordatorio automático', aviso_pago:'Aviso de pago', prueba:'Prueba', cierre:'Cierre de mes' };
   $('et').innerHTML = R.envios.length ? `<thead><tr><th>Fecha</th><th>Lote</th><th>Correo</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>${
     R.envios.map(e=>`<tr><td style="white-space:nowrap">${esc(e.fecha.slice(8,10)+'/'+e.fecha.slice(5,7)+' '+e.fecha.slice(11,16))}</td><td>${esc(e.lote||'—')}</td><td>${esc(e.email)}</td><td>${esc(T[e.tipo]||e.tipo)}</td><td class="${+e.ok?'ok':'neg'}">${+e.ok?'Enviado':'Falló'}</td></tr>`).join('')
   }</tbody>` : '<tbody><tr><td class="empty">Todavía no se envió ningún correo.</td></tr></tbody>';
@@ -756,7 +766,23 @@ $('rs').onclick = async () => {
   await loadMail();
 };
 $('ms').onclick = async () => {
-  if (await act('correo_cfg', { dia_auto:+$('md').value, aviso_pago:$('mp').checked }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
+  if (await act('correo_cfg', { dia_auto:+$('md').value, aviso_pago:$('mp').checked, cierre_on:$('mc').checked }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
+};
+async function vista(tipo){
+  try { const r = await call('correo_ejemplo', { tipo, mes:$('cm').value }); $('pv').srcdoc = r.html; $('pvt').textContent = `Así le llega al lote ${r.lote}${tipo==='cierre' ? ' · cierre de ' + mLab($('cm').value || MES) : ' · recordatorio'}`; $('pvw').hidden = false; $('pvw').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+  catch(e){ $('cmsg2').textContent = e.message; }
+}
+$('cv').onclick = () => vista('cierre');
+$('rv').onclick = () => vista('recordatorio');
+$('pvx').onclick = () => { $('pvw').hidden = true; };
+$('cs').onclick = async () => {
+  const b = $('cs'), n = S.cfg.con_correo || 0;
+  if (!n) { $('cmsg2').textContent = 'Ningún lote que aporta tiene correo cargado todavía.'; return; }
+  if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent = `¿Confirmás? ${n} correo${n>1?'s':''}`; return; }
+  b.disabled = true; $('cmsg2').textContent = 'Enviando…';
+  try { const r = await call('cierre_enviar', { mes:$('cm').value }); $('cmsg2').textContent = `Cierre de ${mLab($('cm').value)}: enviados ${r.ok}${r.fallidos?` · fallaron ${r.fallidos} (mirá "Últimos envíos")`:''}.`; }
+  catch(e){ $('cmsg2').textContent = e.message; }
+  b.disabled = false; b.classList.remove('warn'); b.textContent = 'Enviar cierre ahora'; loadMail();
 };
 $('gb').onclick = async () => {
   if (await act('gmail_cfg', { usuario:$('gu').value.trim(), clave:$('gp').value }, $('mm'), $('gb'))) { $('mm').textContent = 'Gmail guardado. Probá con "Enviar correo de prueba".'; loadMail(); }

@@ -58,10 +58,14 @@ hPanel → **Bases de datos** → **phpMyAdmin**. Tablas:
 - Cada lote tiene un **correo para avisos**: lo carga la tesorería en "Editar lote" o el propio vecino en "Balance y saldos → Tu cuenta".
 - **Envío manual:** Balance y saldos → *Recordatorios por correo* → elegís los lotes y "Enviar recordatorio". Solo se avisa a lotes que aportan y deben meses; nunca dos veces el mismo día.
 - **Envío automático:** elegí el día del mes. Una tarea diaria de Hostinger (`cron.php`, 10:00) lo manda una vez por mes a los que deben y no recibieron aviso en los últimos 20 días.
+- **Cierre de mes:** el último día de cada mes a las 21 h, todos los lotes que aportan y tienen correo reciben un resumen con su cuenta (al día o cuánto deben, mes por mes) y cómo cerró el barrio: ingresos, gastos, resultado, saldo en caja, cuántas casas pagaron y en qué se gastó. También se puede ver un ejemplo y enviarlo a mano.
+- Los correos son tarjetas con diseño, **sin links**. Los vecinos que no aportan nunca reciben correos.
 - **Aviso de pago:** cuando se registra un pago, el vecino recibe "Recibimos tu pago".
 - **Remitente gratis con Gmail:** en *Recordatorios por correo* se carga un Gmail de la tesorería y una "contraseña de aplicación" (Cuenta de Google → Seguridad → Verificación en dos pasos → myaccount.google.com/apppasswords). La contraseña se guarda cifrada y nunca se muestra. Límite de Gmail: 500 correos por día. Sin Gmail, el sistema intenta enviar desde el hosting.
 - Todos los envíos quedan en "Últimos envíos", con el motivo si alguno falla.
-- Tarea programada en hPanel → Avanzado → Cron: `0 10 * * *` → `/usr/bin/php /home/u675372216/domains/sereno.lnx.com.ar/public_html/cron.php`.
+- Tareas programadas en hPanel → Avanzado → Cron:
+  - `0 10 * * *` → `/usr/bin/php /home/u675372216/domains/sereno.lnx.com.ar/public_html/cron.php` (recordatorios)
+  - `0 21 * * *` → `/usr/bin/php /home/u675372216/domains/sereno.lnx.com.ar/public_html/cron.php cierre` (cierre de mes; solo envía el último día)
 
 ## Pasar datos del modo de prueba a la base
 En el modo de prueba, entrá como Tesorera → Plano → **Respaldo** → **Copiar respaldo**. En el sitio de Hostinger, entrá como Tesorera → **Pegar respaldo** → **Cargar respaldo**.
