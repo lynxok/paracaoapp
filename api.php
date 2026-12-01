@@ -88,6 +88,8 @@ function migrate(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS gastos (id VARCHAR(24) PRIMARY KEY, fecha DATE NOT NULL, concepto VARCHAR(255) NOT NULL, cat VARCHAR(60), monto DECIMAL(12,2) NOT NULL, creado_por VARCHAR(60), creado VARCHAR(19))");
     $pdo->exec("CREATE TABLE IF NOT EXISTS config (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255))");
     $pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (usuario VARCHAR(60) PRIMARY KEY, hash VARCHAR(255) NOT NULL, rol VARCHAR(10) NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS cargos (id VARCHAR(24) PRIMARY KEY, lote INT NOT NULL, mes CHAR(7) NOT NULL, monto DECIMAL(12,2) NOT NULL, creado_por VARCHAR(60), creado VARCHAR(19), UNIQUE (lote, mes))");
+    try { $pdo->query('SELECT rol FROM lotes LIMIT 1'); } catch (Throwable $e) { $pdo->exec("ALTER TABLE lotes ADD COLUMN rol VARCHAR(10) NOT NULL DEFAULT 'vecino'"); }
     $pdo->exec("CREATE TABLE IF NOT EXISTS envios (id VARCHAR(24) PRIMARY KEY, fecha VARCHAR(19) NOT NULL, lote INT, email VARCHAR(190), tipo VARCHAR(20) NOT NULL, ok INT NOT NULL, detalle VARCHAR(255))");
     try { $pdo->query('SELECT email FROM lotes LIMIT 1'); } catch (Throwable $e) { $pdo->exec('ALTER TABLE lotes ADD COLUMN email VARCHAR(190)'); }
     $pdo->exec("CREATE TABLE IF NOT EXISTS intentos (ip VARCHAR(64) PRIMARY KEY, n INT NOT NULL, desde INT NOT NULL)");
@@ -98,6 +100,18 @@ function migrate(PDO $pdo): void {
         for ($n = 1; $n <= TOTAL_LOTES; $n++) {
             $st->execute([$n, in_array($n, INI_SI, true) ? 'si' : (in_array($n, INI_NO, true) ? 'no' : 'nd'), '', '', ahora()]);
         }
+    }
+    // Cuenta corriente: la primera vez, las cuotas que antes se calculaban (desde el mes de inicio) pasan a ser cargos reales
+    if ($pdo->query("SELECT v FROM config WHERE k = 'cc_v1'")->fetchColumn() === false) {
+        $cq = (float)($pdo->query("SELECT v FROM config WHERE k = 'cuota'")->fetchColumn() ?: 0);
+        $ini = (string)($pdo->query("SELECT v FROM config WHERE k = 'inicio'")->fetchColumn() ?: '');
+        $c = 0;
+        if ($cq > 0 && esMes($ini) && $ini <= date('Y-m') && (int)$pdo->query('SELECT COUNT(*) FROM cargos')->fetchColumn() === 0) {
+            $ins = $pdo->prepare('INSERT INTO cargos (id, lote, mes, monto, creado_por, creado) VALUES (?,?,?,?,?,?)');
+            $ls = $pdo->query("SELECT n FROM lotes WHERE st = 'si'")->fetchAll(PDO::FETCH_COLUMN);
+            for ($m = $ini; $m <= date('Y-m'); $m = addMes($m, 1)) foreach ($ls as $n) { $ins->execute([uid(), (int)$n, $m, $cq, 'migración', ahora()]); $c++; }
+        }
+        $pdo->prepare('REPLACE INTO config (k, v) VALUES (?,?)')->execute(['cc_v1', date('Y-m-d H:i:s') . " ($c cargos)"]);
     }
     // Plano v2: corrige los estados iniciales que quedaron en el número equivocado, solo en lotes sin pagos y sin editar
     $v = $pdo->query("SELECT v FROM config WHERE k = 'plano_v2'")->fetchColumn();
@@ -148,13 +162,26 @@ function sumarIntento(): void {
     $nuevo = !$r || time() - (int)$r['desde'] >= VENTANA;
     db()->prepare('REPLACE INTO intentos (ip, n, desde) VALUES (?,?,?)')->execute([ip(), $nuevo ? 1 : (int)$r['n'] + 1, $nuevo ? time() : (int)$r['desde']]);
 }
+const ROLES_LOTE = ['vecino', 'tesoreria', 'admin'];
+function rolLote(int $n): string { $st = db()->prepare('SELECT rol FROM lotes WHERE n = ?'); $st->execute([$n]); $r = (string)$st->fetchColumn(); return in_array($r, ROLES_LOTE, true) ? $r : 'vecino'; }
+function rolSesion(string $rolLote): string { return $rolLote === 'vecino' ? 'consulta' : $rolLote; }
+function hashLote(int $n): string { $st = db()->prepare("SELECT hash FROM usuarios WHERE usuario = ? AND rol = 'consulta'"); $st->execute([(string)$n]); return (string)$st->fetchColumn(); }
 function claveLoteOk(int $n, string $pwd): bool {
-    $st = db()->prepare("SELECT hash FROM usuarios WHERE usuario = ? AND rol = 'consulta'"); $st->execute([(string)$n]); $h = $st->fetchColumn();
-    if ($h) return password_verify($pwd, (string)$h);               // el vecino ya eligió su propia clave
+    $h = hashLote($n);
+    if ($h !== '') return password_verify($pwd, $h);                 // el lote ya tiene su propia clave
+    if (rolLote($n) !== 'vecino') return false;                       // un lote con rol de tesorería o admin nunca entra con la clave inicial
     return hash_equals(strtolower($n . CONSULTA_SUFIJO), strtolower($pwd)); // clave inicial: número + sufijo
 }
 
-function yo(): ?array { return $_SESSION['user'] ?? null; }
+/* Usuario de la sesión. Para los lotes, el rol se vuelve a leer en cada pedido (si el admin lo cambia, rige al instante). */
+function yo(): ?array {
+    $u = $_SESSION['user'] ?? null;
+    if ($u && !empty($u['lote']) && PHP_SAPI !== 'cli') {
+        $r = rolSesion(rolLote((int)$u['lote']));
+        if ($r !== $u['rol']) { $u['rol'] = $r; $_SESSION['user'] = $u; }
+    }
+    return $u;
+}
 function esEquipo(?array $u): bool { return $u && in_array($u['rol'], ['admin', 'tesoreria'], true); }
 /* Tesorería y administración: cargar pagos, gastos, lotes, cuota y recordatorios */
 function soloEquipo(): void { $u = yo(); if (!$u) fail('Tenés que ingresar.', 401); if (!esEquipo($u)) fail('Solo la tesorería puede hacer cambios.', 403); }
@@ -235,18 +262,27 @@ function enviarCorreo(string $to, string $asunto, string $texto, string $tipo, i
     return $ok;
 }
 
-/* Lotes que aportan y deben meses, con su correo */
-function deudores(): array {
-    $cuota = (float)cfgGet('cuota', '0'); $ini = cfgGet('inicio', date('Y-m')); $hoy = date('Y-m');
-    if ($cuota <= 0 || !esMes($ini) || $ini > $hoy) return [];
-    $meses = []; for ($m = $ini; $m <= $hoy && count($meses) < 600; $m = addMes($m, 1)) $meses[] = $m;
-    $pag = []; $tot = [];
-    foreach (db()->query('SELECT lote, mes, monto FROM pagos') as $r) { $pag[(int)$r['lote']][$r['mes']] = true; $tot[(int)$r['lote']] = ($tot[(int)$r['lote']] ?? 0) + (float)$r['monto']; }
+/* Cuenta corriente: cargos (cuotas generadas) menos pagos. Devuelve por lote: meses con cuota sin pago y saldo. */
+function cuentas(?string $hasta = null): array {
+    $hasta = $hasta ?? '9999-12';
+    $c = []; $st = db()->prepare('SELECT lote, mes, monto FROM cargos WHERE mes <= ? ORDER BY mes'); $st->execute([$hasta]);
+    foreach ($st as $r) { $n = (int)$r['lote']; $c[$n]['cargos'][$r['mes']] = ($c[$n]['cargos'][$r['mes']] ?? 0) + (float)$r['monto']; }
+    $st = db()->prepare('SELECT lote, mes, monto FROM pagos WHERE mes <= ?'); $st->execute([$hasta]);
+    foreach ($st as $r) { $n = (int)$r['lote']; $c[$n]['pagos'][$r['mes']] = true; $c[$n]['pagado'] = ($c[$n]['pagado'] ?? 0) + (float)$r['monto']; }
     $out = [];
+    foreach ($c as $n => $x) {
+        $cargado = array_sum($x['cargos'] ?? []);
+        $adeuda = array_values(array_filter(array_keys($x['cargos'] ?? []), fn($m) => empty($x['pagos'][$m])));
+        $out[$n] = ['cargado' => $cargado, 'pagado' => $x['pagado'] ?? 0, 'saldo' => ($x['pagado'] ?? 0) - $cargado, 'meses' => $adeuda];
+    }
+    return $out;
+}
+/* Lotes que aportan y deben (saldo negativo), con su correo */
+function deudores(): array {
+    $cc = cuentas(); $out = [];
     foreach (db()->query("SELECT n, vecinos, email FROM lotes WHERE st = 'si' ORDER BY n") as $r) {
-        $n = (int)$r['n']; $deuda = count($meses) * $cuota - ($tot[$n] ?? 0);
-        $adeuda = array_values(array_filter($meses, fn($m) => empty($pag[$n][$m])));
-        if ($deuda > 0 && $adeuda) $out[] = ['lote' => $n, 'vecinos' => (string)$r['vecinos'], 'email' => (string)$r['email'], 'meses' => $adeuda, 'monto' => $deuda];
+        $x = $cc[(int)$r['n']] ?? null;
+        if ($x && $x['saldo'] < 0) $out[] = ['lote' => (int)$r['n'], 'vecinos' => (string)$r['vecinos'], 'email' => (string)$r['email'], 'meses' => $x['meses'] ?: [], 'monto' => -$x['saldo']];
     }
     return $out;
 }
@@ -254,7 +290,7 @@ function textoRecordatorio(array $d): string {
     $k = count($d['meses']);
     return "Hola " . saludo($d['vecinos']) . ":\n\n"
         . "Te escribimos de la tesorería del barrio Altos del Paracao por el aporte al sereno del lote {$d['lote']}.\n\n"
-        . "Según nuestros registros " . ($k === 1 ? 'queda pendiente 1 mes' : "quedan pendientes $k meses") . ": " . implode(', ', array_map('nombreMes', $d['meses'])) . ".\n"
+        . ($k ? "Según nuestros registros " . ($k === 1 ? 'queda pendiente 1 mes' : "quedan pendientes $k meses") . ": " . implode(', ', array_map('nombreMes', $d['meses'])) . ".\n" : "Según nuestros registros tenés saldo pendiente.\n")
         . "Total pendiente: " . plata($d['monto']) . " (cuota mensual " . plata((float)cfgGet('cuota', '0')) . ").\n\n"
         . "Si ya pagaste, respondé este correo y lo corregimos.\n"
         . "\n¡Gracias por cuidar el barrio!";
@@ -281,15 +317,12 @@ function cronRecordatorios(): void {
 /* ---------- Correos con diseño (sin links): tarjetas HTML + texto plano ---------- */
 function h(string $t): string { return htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); }
 function cuotaActual(): float { return (float)cfgGet('cuota', '0'); }
+function saldoInicial(): ?array { $v = json_decode(cfgGet('saldo_inicial', ''), true); return is_array($v) && esFecha($v['fecha'] ?? '') ? ['monto' => (float)$v['monto'], 'fecha' => $v['fecha'], 'por' => (string)($v['por'] ?? '')] : null; }
 
-/* Situación de un lote al cierre del mes $m (meses adeudados desde el inicio hasta $m) */
+/* Situación de un lote al cierre del mes $m según su cuenta corriente */
 function situacionLote(int $n, string $m): array {
-    $cuota = cuotaActual(); $ini = cfgGet('inicio', date('Y-m'));
-    $meses = []; if ($cuota > 0 && esMes($ini)) for ($x = $ini; $x <= $m && count($meses) < 600; $x = addMes($x, 1)) $meses[] = $x;
-    $st = db()->prepare('SELECT mes, monto FROM pagos WHERE lote = ?'); $st->execute([$n]);
-    $pag = []; $tot = 0.0; foreach ($st as $r) { $pag[$r['mes']] = true; $tot += (float)$r['monto']; }
-    $adeuda = array_values(array_filter($meses, fn($x) => empty($pag[$x])));
-    return ['meses' => $adeuda, 'monto' => max(0, count($meses) * $cuota - $tot), 'pagoMes' => !empty($pag[$m])];
+    $x = cuentas($m)[$n] ?? ['saldo' => 0, 'meses' => []];
+    return ['meses' => $x['saldo'] < 0 ? $x['meses'] : [], 'monto' => max(0, -$x['saldo'])];
 }
 /* Números del barrio para el mes $m */
 function balanceMes(string $m): array {
@@ -297,12 +330,14 @@ function balanceMes(string $m): array {
     $desde = "$m-01"; $hasta = date('Y-m-t', strtotime($desde));
     $ing = $q('SELECT COALESCE(SUM(monto),0) FROM pagos WHERE fecha BETWEEN ? AND ?', [$desde, $hasta]);
     $gas = $q('SELECT COALESCE(SUM(monto),0) FROM gastos WHERE fecha BETWEEN ? AND ?', [$desde, $hasta]);
-    $caja = $q('SELECT COALESCE(SUM(monto),0) FROM pagos WHERE fecha <= ?', [$hasta]) - $q('SELECT COALESCE(SUM(monto),0) FROM gastos WHERE fecha <= ?', [$hasta]);
+    $si = saldoInicial();
+    $caja = ($si && $si['fecha'] <= $hasta ? $si['monto'] : 0) + $q('SELECT COALESCE(SUM(monto),0) FROM pagos WHERE fecha <= ?', [$hasta]) - $q('SELECT COALESCE(SUM(monto),0) FROM gastos WHERE fecha <= ?', [$hasta]);
     $cats = []; $st = db()->prepare('SELECT cat, SUM(monto) t FROM gastos WHERE fecha BETWEEN ? AND ? GROUP BY cat ORDER BY t DESC'); $st->execute([$desde, $hasta]);
     foreach ($st as $r) $cats[] = [(string)$r['cat'], (float)$r['t']];
     $ap = (int)db()->query("SELECT COUNT(*) FROM lotes WHERE st = 'si'")->fetchColumn();
     $hab = (int)db()->query("SELECT COUNT(*) FROM lotes WHERE st IN ('si','no')")->fetchColumn();
     $st = db()->prepare('SELECT COUNT(DISTINCT lote) FROM pagos WHERE mes = ?'); $st->execute([$m]); $pagaron = (int)$st->fetchColumn();
+    $st = db()->prepare('SELECT COUNT(*) FROM cargos WHERE mes = ?'); $st->execute([$m]); $conCuota = (int)$st->fetchColumn(); if ($conCuota) $ap = $conCuota;
     return compact('ing', 'gas', 'caja', 'cats', 'ap', 'hab', 'pagaron') + ['res' => $ing - $gas];
 }
 
@@ -320,7 +355,7 @@ function plantilla(string $titulo, string $sub, string $cuerpo): string {
         . '</table></td></tr></table></body></html>';
 }
 function tarjetaDeuda(int $n, array $s): string {
-    if (!$s['meses']) return '<div style="background:#e3f2e6;border-radius:14px;padding:18px;text-align:center">'
+    if ($s['monto'] <= 0) return '<div style="background:#e3f2e6;border-radius:14px;padding:18px;text-align:center">'
         . '<div style="font-size:14px;color:#5d7a6b">Lote ' . $n . '</div><div style="font-size:26px;font-weight:bold;color:#2f7d4f;margin-top:4px">✓ Estás al día</div>'
         . '<div style="font-size:14px;color:#5d7a6b;margin-top:4px">¡Gracias por cuidar el barrio!</div></div>';
     $filas = ''; $cuota = cuotaActual();
@@ -395,10 +430,15 @@ function cronCierre(): void {
 function estado(array $u): array {
     $pdo = db();
     $lotes = [];
-    foreach ($pdo->query('SELECT n, st, vecinos, nota, email FROM lotes ORDER BY n') as $r) {
+    $conClave = []; foreach ($pdo->query("SELECT usuario FROM usuarios WHERE rol = 'consulta'") as $r) $conClave[(int)$r['usuario']] = true;
+    foreach ($pdo->query('SELECT n, st, vecinos, nota, email, rol FROM lotes ORDER BY n') as $r) {
         $propio = esEquipo($u) || (int)$r['n'] === (int)$u['lote'];
         $lotes[(int)$r['n']] = ['st' => $r['st'], 'vecinos' => (string)$r['vecinos'], 'nota' => $propio ? (string)$r['nota'] : '', 'email' => $propio ? (string)$r['email'] : ''];
+        if ($u['rol'] === 'admin') $lotes[(int)$r['n']] += ['rol' => in_array($r['rol'], ROLES_LOTE, true) ? $r['rol'] : 'vecino', 'clave' => !empty($conClave[(int)$r['n']])];
     }
+    $cargos = [];
+    foreach ($pdo->query('SELECT lote, mes, monto FROM cargos ORDER BY mes, lote') as $r)
+        if (esEquipo($u) || (int)$r['lote'] === (int)$u['lote']) $cargos[] = ['lote' => (int)$r['lote'], 'mes' => $r['mes'], 'monto' => (float)$r['monto']];
     $pagos = [];
     foreach ($pdo->query('SELECT id, lote, mes, fecha, monto, nota FROM pagos ORDER BY fecha, lote') as $r) {
         $propio = esEquipo($u) || (int)$r['lote'] === (int)$u['lote'];
@@ -417,7 +457,8 @@ function estado(array $u): array {
     }
     if (esEquipo($u)) $cfg += ['con_correo' => count(aportantesConCorreo()), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== ''];
     if ($u['rol'] === 'admin') $cfg += ['gmail_usuario' => gmailUsuario(), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== '', 'remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto'), 'cierre_on' => cfgGet('cierre_on', '1') === '1', 'ultimo_cierre' => cfgGet('ultimo_cierre'), 'con_correo' => count(aportantesConCorreo())];
-    return ['lotes' => $lotes, 'pagos' => $pagos, 'gastos' => $gastos, 'cfg' => $cfg];
+    $cfg['saldo_inicial'] = saldoInicial();
+    return ['lotes' => $lotes, 'pagos' => $pagos, 'gastos' => $gastos, 'cargos' => $cargos, 'cfg' => $cfg];
 }
 
 /* ---------- Acciones ---------- */
@@ -432,7 +473,7 @@ switch ($a) {
         if (mb_strlen($usr) > 60 || strlen($pwd) > 200) fail('Usuario o clave incorrectos.', 401);
         $user = null;
         if (ctype_digit($usr) && esLote($usr)) {
-            if (claveLoteOk((int)$usr, $pwd)) $user = ['name' => 'Lote ' . (int)$usr, 'rol' => 'consulta', 'lote' => (int)$usr];
+            if (claveLoteOk((int)$usr, $pwd)) $user = ['name' => 'Lote ' . (int)$usr, 'rol' => rolSesion(rolLote((int)$usr)), 'lote' => (int)$usr];
         } else {
             foreach (db()->query("SELECT usuario, hash, rol FROM usuarios WHERE rol IN ('admin','tesoreria')") as $r) {
                 if (strcasecmp($r['usuario'], $usr) === 0 && password_verify($pwd, $r['hash'])) {
@@ -466,9 +507,23 @@ switch ($a) {
         if (!esLote($in['n'] ?? null) || !in_array($in['st'] ?? '', ESTADOS, true)) fail('Datos del lote no válidos.');
         $mail = trim((string)($in['email'] ?? ''));
         if ($mail !== '' && !esCorreo($mail)) fail('El correo no es válido.');
-        db()->prepare('REPLACE INTO lotes (n, st, vecinos, nota, email, actualizado) VALUES (?,?,?,?,?,?)')
-            ->execute([(int)$in['n'], $in['st'], txt($in['vecinos'] ?? '', 2000), txt($in['nota'] ?? '', 500), $mail, ahora()]);
-        registrar('lote_editado', 'Lote ' . (int)$in['n'] . ' → ' . $in['st']);
+        $n = (int)$in['n'];
+        db()->prepare('UPDATE lotes SET st = ?, vecinos = ?, nota = ?, email = ?, actualizado = ? WHERE n = ?')
+            ->execute([$in['st'], txt($in['vecinos'] ?? '', 2000), txt($in['nota'] ?? '', 500), $mail, ahora(), $n]);
+        registrar('lote_editado', "Lote $n → " . $in['st']);
+        // Rol del lote y clave propia: solo el administrador
+        if (yo()['rol'] === 'admin' && isset($in['rol'])) {
+            $rol = (string)$in['rol']; $clave = (string)($in['clave'] ?? '');
+            if (!in_array($rol, ROLES_LOTE, true)) fail('Rol no válido.');
+            if ($clave !== '' && (mb_strlen($clave) < 8 || strlen($clave) > 200)) fail('La clave del lote tiene que tener al menos 8 caracteres.');
+            if ($clave !== '' && hash_equals(strtolower($n . CONSULTA_SUFIJO), strtolower($clave))) fail('Elegí una clave distinta de la inicial.');
+            if ($rol !== 'vecino' && $clave === '' && hashLote($n) === '') fail('Para darle rol de ' . ($rol === 'admin' ? 'administrador' : 'tesorería') . ' a este lote, poné una clave propia (la inicial no sirve para este rol).');
+            if ($clave !== '') db()->prepare('REPLACE INTO usuarios (usuario, hash, rol) VALUES (?,?,?)')->execute([(string)$n, password_hash($clave, PASSWORD_DEFAULT), 'consulta']);
+            $antes = rolLote($n);
+            db()->prepare('UPDATE lotes SET rol = ? WHERE n = ?')->execute([$rol, $n]);
+            if ($antes !== $rol) registrar('rol_lote', "Lote $n: $antes → $rol");
+            if ($clave !== '') registrar('clave_lote', "Lote $n: clave asignada por el admin");
+        }
         out(estado(yo()));
 
     case 'pago_add':
@@ -526,6 +581,48 @@ switch ($a) {
         registrar('config', 'Cuota/inicio: ' . json_encode(array_intersect_key($in, ['cuota' => 1, 'inicio' => 1])));
         out(estado(yo()));
 
+    case 'cargo_generar':
+        soloEquipo();
+        $m = (string)($in['mes'] ?? '');
+        if (!esMes($m)) fail('Elegí el mes.');
+        if (isset($in['monto'])) { $v = (float)$in['monto']; if ($v <= 0 || $v > 1e9) fail('Poné el valor de la cuota.'); cfgSet('cuota', (string)$v); }
+        $cq = cuotaActual();
+        if ($m > addMes(date('Y-m'), 1)) fail('Solo se puede generar hasta el mes que viene.');
+        if ($cq <= 0) fail('Primero cargá el valor de la cuota.');
+        $pdo = db(); $pdo->beginTransaction();
+        $ya = $pdo->prepare('SELECT COUNT(*) FROM cargos WHERE lote = ? AND mes = ?');
+        $ins = $pdo->prepare('INSERT INTO cargos (id, lote, mes, monto, creado_por, creado) VALUES (?,?,?,?,?,?)');
+        $nuevos = 0; $yaTenian = 0;
+        foreach ($pdo->query("SELECT n FROM lotes WHERE st = 'si' ORDER BY n")->fetchAll(PDO::FETCH_COLUMN) as $n) {
+            $ya->execute([(int)$n, $m]);
+            if ((int)$ya->fetchColumn()) { $yaTenian++; continue; }
+            $ins->execute([uid(), (int)$n, $m, $cq, yo()['name'], ahora()]); $nuevos++;
+        }
+        $upd = $pdo->prepare('UPDATE cargos SET monto = ? WHERE mes = ? AND monto <> ?'); $upd->execute([$cq, $m, $cq]); $cambiados = $upd->rowCount();
+        $pdo->commit();
+        registrar('cuota_generada', nombreMes($m) . ": $nuevos lotes × " . plata($cq) . ($yaTenian ? " ($yaTenian ya la tenían)" : ''));
+        out(['ok' => true, 'nuevos' => $nuevos, 'ya' => $yaTenian, 'cambiados' => $cambiados, 'estado' => estado(yo())]);
+
+    case 'cargo_anular':
+        soloEquipo();
+        $m = (string)($in['mes'] ?? '');
+        if (!esMes($m)) fail('Elegí el mes.');
+        $st = db()->prepare('DELETE FROM cargos WHERE mes = ?'); $st->execute([$m]);
+        registrar('cuota_anulada', nombreMes($m) . ': ' . $st->rowCount() . ' cargos borrados');
+        out(estado(yo()));
+
+    case 'saldo_inicial':
+        soloEquipo();
+        $ya = saldoInicial();
+        if ($ya && yo()['rol'] !== 'admin') fail('El saldo de inicio ya se cargó. Solo el administrador puede corregirlo.', 403);
+        if (!empty($in['borrar'])) { if (yo()['rol'] !== 'admin') fail('Solo el administrador puede borrarlo.', 403); cfgSet('saldo_inicial', ''); registrar('saldo_inicial', 'Borrado'); out(estado(yo())); }
+        $monto = (float)($in['monto'] ?? 0); $fecha = (string)($in['fecha'] ?? '');
+        if (!is_numeric($in['monto'] ?? null) || abs($monto) > 1e10) fail('Poné el monto del fondo.');
+        if (!esFecha($fecha)) fail('Poné la fecha del saldo.');
+        cfgSet('saldo_inicial', json_encode(['monto' => $monto, 'fecha' => $fecha, 'por' => yo()['name']]));
+        registrar('saldo_inicial', plata($monto) . ' al ' . date('d/m/Y', strtotime($fecha)) . ($ya ? ' (corregido)' : ''));
+        out(estado(yo()));
+
     case 'import':
         soloAdmin();
         $lotes = $in['lotes'] ?? null; $caja = $in['caja'] ?? [];
@@ -549,6 +646,15 @@ switch ($a) {
             foreach ($caja['gastos'] as $g) if (is_array($g) && esFecha($g['fecha'] ?? '') && (float)($g['monto'] ?? 0) > 0)
                 $sg->execute([uid(), $g['fecha'], txt($g['concepto'] ?? 'Gasto', 255), txt($g['cat'] ?? 'Otros', 60), (float)$g['monto'], yo()['name'], ahora()]);
         }
+        if (isset($caja['cargos']) && is_array($caja['cargos'])) {
+            $pdo->exec('DELETE FROM cargos');
+            $sk = $pdo->prepare('INSERT INTO cargos (id, lote, mes, monto, creado_por, creado) VALUES (?,?,?,?,?,?)'); $vistos = [];
+            foreach ($caja['cargos'] as $k) if (is_array($k) && esLote($k['lote'] ?? null) && esMes($k['mes'] ?? '') && (float)($k['monto'] ?? 0) > 0 && empty($vistos[$k['lote'] . $k['mes']])) {
+                $vistos[$k['lote'] . $k['mes']] = 1; $sk->execute([uid(), (int)$k['lote'], $k['mes'], (float)$k['monto'], yo()['name'], ahora()]);
+            }
+        }
+        if (isset($caja['cfg']['saldo_inicial']['fecha']) && esFecha($caja['cfg']['saldo_inicial']['fecha']))
+            $pdo->prepare('REPLACE INTO config (k, v) VALUES (?,?)')->execute(['saldo_inicial', json_encode(['monto' => (float)$caja['cfg']['saldo_inicial']['monto'], 'fecha' => $caja['cfg']['saldo_inicial']['fecha'], 'por' => yo()['name']])]);
         if (isset($caja['cfg']) && is_array($caja['cfg'])) {
             $sc = $pdo->prepare('REPLACE INTO config (k, v) VALUES (?,?)');
             if (isset($caja['cfg']['cuota'])) $sc->execute(['cuota', (string)max(0, (float)$caja['cfg']['cuota'])]);
@@ -563,7 +669,7 @@ switch ($a) {
         $actual = (string)($in['actual'] ?? ''); $nueva = (string)($in['nueva'] ?? '');
         if (mb_strlen($nueva) < 8 || strlen($nueva) > 200) fail('La clave nueva tiene que tener al menos 8 caracteres.');
         if (bloqueado()) fail('Demasiados intentos fallidos. Esperá 15 minutos.', 429);
-        if (esEquipo($u)) {
+        if (esEquipo($u) && empty($u['lote'])) {
             $ok = false;
             foreach (db()->query("SELECT usuario, hash FROM usuarios WHERE rol IN ('admin','tesoreria')") as $r)
                 if (strcasecmp($r['usuario'], $u['name']) === 0 && password_verify($actual, $r['hash'])) $ok = true;
@@ -572,6 +678,7 @@ switch ($a) {
         } else {
             $n = (int)$u['lote'];
             if (!claveLoteOk($n, $actual)) { sumarIntento(); fail('La clave actual no es correcta.', 403); }
+            if (rolLote($n) !== 'vecino' && hashLote($n) === '') fail('Pedile al administrador una clave para tu lote.');
             if (hash_equals(strtolower($n . CONSULTA_SUFIJO), strtolower($nueva))) fail('Elegí una clave distinta de la inicial.');
             db()->prepare('REPLACE INTO usuarios (usuario, hash, rol) VALUES (?,?,?)')->execute([(string)$n, password_hash($nueva, PASSWORD_DEFAULT), 'consulta']);
         }
@@ -581,6 +688,7 @@ switch ($a) {
     case 'clave_reset':
         soloEquipo();
         if (!esLote($in['lote'] ?? null)) fail('Lote no válido.');
+        if (rolLote((int)$in['lote']) !== 'vecino' && yo()['rol'] !== 'admin') fail('Ese lote tiene un rol especial: solo el administrador puede cambiar su clave.', 403);
         db()->prepare("DELETE FROM usuarios WHERE usuario = ? AND rol = 'consulta'")->execute([(string)(int)$in['lote']]);
         registrar('clave_restablecida', 'Lote ' . (int)$in['lote']);
         out(['ok' => true]);

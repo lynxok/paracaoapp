@@ -12,6 +12,15 @@ Sistema del barrio para controlar los aportes al sereno. Tiene un plano interact
 
 Los vecinos no ven los pagos ni las deudas de los demás lotes; en el balance general ven los totales por mes.
 
+### Roles por lote
+El administrador puede darle a cualquier lote el rol **Vecino**, **Tesorería** o **Administrador** (Plano → lote → Editar lote → Rol de este lote). Quien entra con ese número de lote ve la vista de ese rol. Para tesorería o administrador el lote necesita una **clave propia**: la inicial (`número + paracao`) deja de servir. Los usuarios `admin` y `Tesorera` siguen funcionando.
+
+### Cuenta corriente
+- **Guardar cuota del mes** (Balance y saldos → Cuota): elegís mes y valor; se carga esa cuota como deuda en la cuenta de cada lote que aporta. Si el mes ya estaba, completa los lotes que falten y actualiza el valor. Se puede anular un mes.
+- Cada pago se descuenta de esa cuenta. Saldo = pagos − cuotas.
+- **Enviar a los vecinos la deuda a pagar**: manda el recordatorio a todos los que deben y tienen correo.
+- **Saldo de inicio del fondo**: se carga una sola vez y se suma al saldo en caja; solo el administrador puede corregirlo.
+
 ## Archivos
 
 - `index.html` — la página (plano, pagos, gastos, balance).

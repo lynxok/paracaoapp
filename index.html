@@ -246,10 +246,17 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
       <div class="box">
         <h2>Cuota</h2>
         <div data-adm>
-          <label for="cq">Cuota mensual por lote ($)</label><input id="cq" type="number" min="0" step="1" inputmode="numeric" placeholder="Ej: 15000">
-          <label for="ci">Se cobra desde</label><input id="ci" type="month">
-          <div class="hint" id="cmsg" role="status"></div>
-          <small class="note">Con estos dos datos se calcula cuánto debe o tiene a favor cada vecino que aporta.</small>
+          <p class="sub" style="margin:0">Elegí el mes y el valor, y tocá Guardar: la cuota queda registrada como deuda en la cuenta de cada lote que aporta. Los pagos la van descontando.</p>
+          <div class="fg"><div><label for="gm">Mes</label><input id="gm" type="month"></div>
+            <div><label for="cq">Valor de la cuota ($)</label><input id="cq" type="number" min="0" step="1" inputmode="numeric" placeholder="Ej: 25000"></div></div>
+          <div class="row"><button type="button" class="pri" id="gmb">Guardar cuota</button></div>
+          <div class="hint" id="gmsg2" role="status"></div><div class="hint" id="cmsg" role="status" hidden></div>
+          <div class="row"><button type="button" id="edb">Enviar a los vecinos la deuda a pagar</button></div>
+          <div class="hint" id="edmsg" role="status"></div>
+          <div id="cgl"></div>
+          <h2 style="font-size:18px;margin-top:16px">Saldo de inicio del fondo</h2>
+          <div id="sib"></div>
+          <div class="hint" id="simsg" role="status"></div>
         </div>
         <div data-con id="cuotaTxt"></div>
         <div data-api style="margin-top:18px">
@@ -370,7 +377,7 @@ row(range(178,187),40,646,260,80); row(range(188,195),330,646,310,80);
 
 /* ===== Conexión: servidor (Hostinger) o modo de prueba en el navegador ===== */
 let MODE = 'api', U = null;
-let S = { lotes:{}, pagos:[], gastos:[], cfg:{ cuota:0, inicio:MES } };
+let S = { lotes:{}, pagos:[], gastos:[], cargos:[], cfg:{ cuota:0, inicio:MES, saldo_inicial:null } };
 const isAdmin = () => !!U && U.rol === 'admin';
 const isStaff = () => !!U && (U.rol === 'admin' || U.rol === 'tesoreria');
 
@@ -399,18 +406,19 @@ const DEMO = { user:'demo', pass:'demo' }; /* administrador del modo de prueba (
     let db = null;
     try { db = JSON.parse(get(KEY)); } catch(e){}
     if (!db) {
-      db = { lotes:{}, pagos:[], gastos:[], cfg:{ cuota:0, inicio:MES } };
+      db = { lotes:{}, pagos:[], gastos:[], cargos:[], cfg:{ cuota:0, inicio:MES } };
       for (let n=1;n<=TOTAL;n++) db.lotes[n] = { st: INI_SI.includes(n)?'si':INI_NO.includes(n)?'no':'nd', vecinos:'', nota:'' };
       try { const o = JSON.parse(get('altos-paracao-v1')); if (o) for (const k in o) if (db.lotes[k]) Object.assign(db.lotes[k], o[k]); } catch(e){}
       try { const c = JSON.parse(get('altos-paracao-caja-v1')); if (c) { db.pagos = c.pagos||[]; db.gastos = c.gastos||[]; if (c.cfg) db.cfg = { cuota:+c.cfg.cuota||0, inicio:isM(c.cfg.inicio)?c.cfg.inicio:MES }; } } catch(e){}
     }
+    db.cargos = db.cargos || [];
     return db;
   }
   const save = db => put(KEY, JSON.stringify(db));
   function view(db, u){
     const adm = u.rol === 'admin', lotes = {};
     for (const n in db.lotes) lotes[n] = { ...db.lotes[n], nota: adm || +n===u.lote ? db.lotes[n].nota : '' };
-    return { lotes, cfg:{...db.cfg},
+    return { lotes, cfg:{...db.cfg, saldo_inicial: db.cfg.saldo_inicial || null}, cargos: db.cargos.filter(k => adm || k.lote===u.lote).map(k=>({...k})),
       pagos: db.pagos.map(p => adm || p.lote===u.lote ? {...p} : { id:'', lote:null, mes:p.mes, fecha:p.fecha, monto:p.monto, nota:'' }),
       gastos: db.gastos.map(g => ({ ...g, id: adm ? g.id : '' })) };
   }
@@ -442,6 +450,15 @@ const DEMO = { user:'demo', pass:'demo' }; /* administrador del modo de prueba (
       case 'gasto_add': need(); if (!String(b.concepto||'').trim() || !(+b.monto>0) || !isD(b.fecha)) err('Completá concepto, monto y fecha.');
         db.gastos.push({ id:uid(), fecha:b.fecha, concepto:String(b.concepto).trim(), cat:String(b.cat||'Otros'), monto:+b.monto }); break;
       case 'gasto_del': need(); db.gastos = db.gastos.filter(g=>g.id!==b.id); break;
+      case 'cargo_generar': {
+        need(); if (!isM(b.mes)) err('Elegí el mes.'); if (b.monto !== undefined) { if (!(+b.monto>0)) err('Poné el valor de la cuota.'); db.cfg.cuota = +b.monto; } if (!(db.cfg.cuota>0)) err('Primero cargá el valor de la cuota.');
+        let nuevos = 0, ya = 0;
+        for (const n in db.lotes) if (db.lotes[n].st==='si') { if (db.cargos.some(k=>k.lote===+n && k.mes===b.mes)) ya++; else { db.cargos.push({ lote:+n, mes:b.mes, monto:db.cfg.cuota }); nuevos++; } }
+        let cambiados = 0; db.cargos.forEach(k=>{ if (k.mes===b.mes && k.monto!==db.cfg.cuota) { k.monto = db.cfg.cuota; cambiados++; } });
+        save(db); return { ok:true, nuevos, ya, cambiados, estado:view(db,u) };
+      }
+      case 'cargo_anular': need(); db.cargos = db.cargos.filter(k=>k.mes!==b.mes); break;
+      case 'saldo_inicial': need(); if (b.borrar) { db.cfg.saldo_inicial = null; break; } if (!isD(b.fecha) || isNaN(+b.monto)) err('Poné monto y fecha.'); db.cfg.saldo_inicial = { monto:+b.monto, fecha:b.fecha, por:u.name }; break;
       case 'cfg_save': need(); if (b.cuota!==undefined) db.cfg.cuota = Math.max(0,+b.cuota||0); if (isM(b.inicio)) db.cfg.inicio = b.inicio; break;
       case 'import': {
         need(); if (!b.lotes || typeof b.lotes!=='object') err('El respaldo no es válido.');
@@ -449,6 +466,8 @@ const DEMO = { user:'demo', pass:'demo' }; /* administrador del modo de prueba (
         const c = b.caja || {};
         if (Array.isArray(c.pagos)) db.pagos = c.pagos.filter(p=>db.lotes[p.lote]&&isM(p.mes)&&isD(p.fecha)&&+p.monto>0).map(p=>({ id:uid(), lote:+p.lote, mes:p.mes, fecha:p.fecha, monto:+p.monto, nota:String(p.nota||'') }));
         if (Array.isArray(c.gastos)) db.gastos = c.gastos.filter(g=>isD(g.fecha)&&+g.monto>0).map(g=>({ id:uid(), fecha:g.fecha, concepto:String(g.concepto||'Gasto'), cat:String(g.cat||'Otros'), monto:+g.monto }));
+        if (Array.isArray(c.cargos)) db.cargos = c.cargos.filter(k=>db.lotes[k.lote]&&isM(k.mes)&&+k.monto>0).map(k=>({ lote:+k.lote, mes:k.mes, monto:+k.monto }));
+        if (c.cfg && c.cfg.saldo_inicial && isD(c.cfg.saldo_inicial.fecha)) db.cfg.saldo_inicial = { monto:+c.cfg.saldo_inicial.monto, fecha:c.cfg.saldo_inicial.fecha };
         if (c.cfg) { db.cfg.cuota = Math.max(0,+c.cfg.cuota||0); if (isM(c.cfg.inicio)) db.cfg.inicio = c.cfg.inicio; }
         break;
       }
@@ -519,21 +538,23 @@ function stats(){
 }
 
 /* ===== Cuentas ===== */
+/* Cuenta corriente del lote: cuotas generadas (cargos) menos pagos */
 function cuentaLote(n){
   const ps = S.pagos.filter(p=>p.lote===n), pagado = ps.reduce((a,p)=>a+p.monto,0);
-  const hechos = new Set(ps.map(p=>p.mes)), cq = S.cfg.cuota;
-  const deben = S.cfg.inicio <= MES ? months(S.cfg.inicio, MES) : [];
-  const adeuda = deben.filter(m=>!hechos.has(m));
-  return { ps, pagado, adeuda, saldo: cq ? pagado - deben.length*cq : null };
+  const cs = (S.cargos||[]).filter(k=>k.lote===n), cargado = cs.reduce((a,k)=>a+k.monto,0);
+  const hechos = new Set(ps.map(p=>p.mes));
+  const saldo = pagado - cargado;
+  const adeuda = saldo < 0 ? cs.map(k=>k.mes).filter(m=>!hechos.has(m)).sort() : [];
+  return { ps, cs, pagado, cargado, adeuda, saldo };
 }
 const puedeVerCuenta = n => isStaff() || (U && U.lote === n);
 function lotCaja(n){
   if (!puedeVerCuenta(n)) return '';
   const c = cuentaLote(n);
-  if (!c.ps.length && S.lotes[n].st!=='si') return '';
+  if (!c.ps.length && !c.cs.length && S.lotes[n].st!=='si') return '';
   const last = c.ps.slice().sort((a,b)=>b.mes.localeCompare(a.mes)).slice(0,6);
   return `<div class="acct"><b>Cuenta del lote</b>
-    ${c.saldo!==null ? `<div class="st ${c.saldo<0?'neg':'ok'}">${c.saldo<0?'Debe '+money(-c.saldo):'Al día'+(c.saldo>0?' · a favor '+money(c.saldo):'')}</div>`:''}
+    ${(c.cs.length || c.ps.length) ? `<div class="st ${c.saldo<0?'neg':'ok'}">${c.saldo<0?'Debe '+money(-c.saldo):'Al día'+(c.saldo>0?' · a favor '+money(c.saldo):'')}</div>`:''}
     ${c.adeuda.length ? `<div class="sub">Meses sin pagar: ${c.adeuda.map(mLab).join(', ')}</div>`:''}
     ${last.length ? `<ul class="ppl">${last.map(p=>`<li>${mLab(p.mes)} · <b>${money(p.monto)}</b> <span class="sub">(cobrado ${fDate(p.fecha)})</span></li>`).join('')}</ul>` : '<p class="empty">Sin pagos registrados.</p>'}</div>`;
 }
@@ -579,6 +600,10 @@ function showDet(mode){
       <label for="fv">Vecinos (uno por línea)</label><textarea id="fv">${esc(d.vecinos)}</textarea>
       <label for="fe">Correo para avisos</label><input id="fe" type="email" value="${esc(d.email||'')}" placeholder="vecino@ejemplo.com" autocomplete="off">
       <label for="fn">Nota interna</label><input id="fn" value="${esc(d.nota)}" placeholder="Ej: pagó hasta noviembre">
+      ${isAdmin() && MODE==='api' ? `<div class="acct" style="margin-top:14px"><b>Rol de este lote</b>
+        <label for="fr">Qué ve quien entra con el lote ${sel}</label><select id="fr">${[['vecino','Vecino (solo consulta)'],['tesoreria','Tesorería'],['admin','Administrador']].map(([k,l])=>`<option value="${k}"${(d.rol||'vecino')===k?' selected':''}>${l}</option>`).join('')}</select>
+        <label for="fk">Clave propia del lote ${d.clave ? '(ya tiene; dejá vacío para no cambiarla)' : '(obligatoria para tesorería o administrador)'}</label><input id="fk" type="password" autocomplete="new-password" placeholder="mínimo 8 caracteres">
+        <small class="note">Con rol de tesorería o administrador, la clave inicial (${sel}paracao) deja de servir para este lote.</small></div>` : ''}
       <div class="hint" id="fmsg" role="status"></div>
       <div class="row"><button type="button" id="cn">Cancelar</button><button type="button" class="pri" id="gd">Guardar</button></div>
       ${MODE==='api' ? `<div class="row"><button type="button" id="rk">Restablecer clave del vecino</button></div><small class="note">Vuelve a la clave inicial: ${sel}paracao.</small>` : ''}`;
@@ -590,10 +615,11 @@ function showDet(mode){
       try { await call('clave_reset', { lote:sel }); $('fmsg').textContent = 'Clave restablecida.'; b.hidden = true; }
       catch(e){ $('fmsg').textContent = e.message; b.disabled = false; }
     };
-    $('gd').onclick = async () => { if (await act('lote_save', { n:sel, st:$('fs').value, vecinos:$('fv').value, nota:$('fn').value, email:$('fe').value.trim() }, $('fmsg'), $('gd'))) showDet(); };
+    $('gd').onclick = async () => { if (await act('lote_save', Object.assign({ n:sel, st:$('fs').value, vecinos:$('fv').value, nota:$('fn').value, email:$('fe').value.trim() }, $('fr') ? { rol:$('fr').value, clave:$('fk').value } : {}), $('fmsg'), $('gd'))) showDet(); };
     $('fv').focus();
   } else {
-    box.innerHTML = `<h2>Lote ${sel}</h2><span class="tag ${d.st}">${LBL[d.st]}</span>${mine}
+    const rt = d.rol && d.rol !== 'vecino' ? ` <span class="tag mine">${d.rol==='admin'?'Administrador':'Tesorería'}</span>` : '';
+    box.innerHTML = `<h2>Lote ${sel}</h2><span class="tag ${d.st}">${LBL[d.st]}</span>${mine}${rt}
       ${ppl.length ? `<ul class="ppl">${ppl.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>` : '<p class="empty">Todavía no hay vecinos cargados.</p>'}
       ${d.nota ? `<small class="note">${esc(d.nota)}</small>` : ''}
       ${d.email ? `<small class="note">✉ ${esc(d.email)}</small>` : ''}
@@ -611,7 +637,7 @@ $('q').addEventListener('input', e => { q = e.target.value; applyFilter(); const
 $('flt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; $('flt').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x===b)); applyFilter(); });
 
 /* ===== Respaldo ===== */
-const backup = () => JSON.stringify({ lotes:S.lotes, caja:{ pagos:S.pagos, gastos:S.gastos, cfg:S.cfg } });
+const backup = () => JSON.stringify({ lotes:S.lotes, caja:{ pagos:S.pagos, gastos:S.gastos, cargos:S.cargos||[], cfg:S.cfg } });
 $('cp').onclick = async () => {
   try { await navigator.clipboard.writeText(backup()); $('bmsg').textContent = 'Respaldo copiado. Pegalo en un archivo de texto para guardarlo.'; }
   catch(e){ $('impbox').hidden = false; $('impt').value = backup(); $('impt').select(); $('bmsg').textContent = 'Copialo manualmente del recuadro.'; }
@@ -682,47 +708,96 @@ armDel($('gt'), 'gasto_del');
 
 /* ===== Balance ===== */
 function renderBalance(){
-  const all = [...S.pagos.map(p=>p.fecha.slice(0,7)), ...S.gastos.map(g=>g.fecha.slice(0,7)), MES];
+  const si = S.cfg.saldo_inicial;
+  const all = [...S.pagos.map(p=>p.fecha.slice(0,7)), ...S.gastos.map(g=>g.fecha.slice(0,7)), MES, ...(si ? [si.fecha.slice(0,7)] : [])];
   const first = all.reduce((a,b)=>a<b?a:b), last = all.reduce((a,b)=>a>b?a:b);
   let acc = 0;
   const ms = months(first, last).map(m => {
     const ing = S.pagos.filter(p=>p.fecha.startsWith(m)).reduce((a,p)=>a+p.monto,0);
     const gas = S.gastos.filter(g=>g.fecha.startsWith(m)).reduce((a,g)=>a+g.monto,0);
-    acc += ing - gas; return { m, ing, gas, res: ing-gas, acc };
+    const ini = si && si.fecha.startsWith(m) ? si.monto : 0;
+    acc += ini + ing - gas; return { m, ing, gas, ini, res: ing-gas, acc };
   });
   const mx = Math.max(1, ...ms.map(x=>Math.max(x.ing,x.gas)));
   const cur = ms.find(x=>x.m===MES) || {ing:0,gas:0,res:0};
   const tIng = ms.reduce((a,x)=>a+x.ing,0), tGas = ms.reduce((a,x)=>a+x.gas,0);
-  const nAp = Object.values(S.lotes).filter(d=>d.st==='si').length, esperado = S.cfg.cuota * nAp;
+  const esperado = (S.cargos||[]).filter(k=>k.mes===MES).reduce((a,k)=>a+k.monto,0);
   const cobradoMes = S.pagos.filter(p=>p.mes===MES).reduce((a,p)=>a+p.monto,0);
   $('kp').innerHTML = [
-    ['Saldo en caja', money(acc), acc<0?'neg':'', `Ingresos ${money(tIng)} − gastos ${money(tGas)}`],
-    [`Ingresos de ${mLab(MES)}`, money(cur.ing), '', esperado ? `Cuota de ${mLab(MES)}: cobrado ${money(cobradoMes)} de ${money(esperado)}` : 'Falta cargar la cuota mensual'],
+    ['Saldo en caja', money(acc), acc<0?'neg':'', `${si ? `Inicio ${money(si.monto)} + ` : ''}ingresos ${money(tIng)} − gastos ${money(tGas)}`],
+    [`Ingresos de ${mLab(MES)}`, money(cur.ing), '', esperado ? `Cuota de ${mLab(MES)}: cobrado ${money(cobradoMes)} de ${money(esperado)}` : `Todavía no se generó la cuota de ${mLab(MES)}`],
     [`Gastos de ${mLab(MES)}`, money(cur.gas), '', ''],
     [`Resultado de ${mLab(MES)}`, money(cur.res), cur.res<0?'neg':'ok', cur.res<0?'Se gastó más de lo que entró':'Entró más de lo que se gastó']
   ].map(([l,v,c,s])=>`<div class="box kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div>${s?`<div class="sub">${s}</div>`:''}</div>`).join('');
   $('bt').innerHTML = `<thead><tr><th>Mes</th><th class="num">Ingresos</th><th class="num">Gastos</th><th class="num">Resultado</th><th class="num">Saldo acumulado</th><th>Ingresos vs gastos</th></tr></thead><tbody>${
-    ms.slice().reverse().map(x=>`<tr><td><b>${mLab(x.m)}</b></td><td class="num">${money(x.ing)}</td><td class="num">${money(x.gas)}</td><td class="num ${x.res<0?'neg':'ok'}">${money(x.res)}</td><td class="num ${x.acc<0?'neg':''}">${money(x.acc)}</td><td><div class="mb"><i class="in" style="width:${x.ing/mx*100}%"></i><i class="out" style="width:${x.gas/mx*100}%"></i></div></td></tr>`).join('')
-  }</tbody><tfoot><tr><td>Total</td><td class="num">${money(tIng)}</td><td class="num">${money(tGas)}</td><td class="num ${acc<0?'neg':'ok'}">${money(acc)}</td><td class="num">${money(acc)}</td><td></td></tr></tfoot>`;
+    ms.slice().reverse().map(x=>`<tr><td><b>${mLab(x.m)}</b></td><td class="num">${money(x.ing)}</td><td class="num">${money(x.gas)}</td><td class="num ${x.res<0?'neg':'ok'}">${money(x.res)}</td><td class="num ${x.acc<0?'neg':''}">${money(x.acc)}${x.ini ? `<div class="sub">incluye saldo de inicio ${money(x.ini)}</div>` : ''}</td><td><div class="mb"><i class="in" style="width:${x.ing/mx*100}%"></i><i class="out" style="width:${x.gas/mx*100}%"></i></div></td></tr>`).join('')
+  }</tbody><tfoot><tr><td>Total</td><td class="num">${money(tIng)}</td><td class="num">${money(tGas)}</td><td class="num ${tIng-tGas<0?'neg':'ok'}">${money(tIng-tGas)}</td><td class="num">${money(acc)}</td><td></td></tr></tfoot>`;
 
-  $('cq').value = S.cfg.cuota || ''; $('ci').value = S.cfg.inicio;
-  $('cuotaTxt').innerHTML = S.cfg.cuota ? `<div class="big" style="font-size:34px">${money(S.cfg.cuota)}</div><div class="sub">por mes y por lote, desde ${mLab(S.cfg.inicio)}</div>` : '<p class="empty">La tesorería todavía no cargó la cuota.</p>';
+  if (document.activeElement !== $('cq') && !$('cq').value) $('cq').value = S.cfg.cuota || '';
+  if (!$('gm').value) $('gm').value = MES;
+  $('cuotaTxt').innerHTML = S.cfg.cuota ? `<div class="big" style="font-size:34px">${money(S.cfg.cuota)}</div><div class="sub">por mes y por lote</div>` : '<p class="empty">La tesorería todavía no cargó la cuota.</p>';
+  renderCuotas();
   if (U && U.lote && document.activeElement !== $('me1')) $('me1').value = S.lotes[U.lote]?.email || '';
   if (U && U.lote) $('mine').innerHTML = `<p class="sub">Lote ${U.lote}${vec(U.lote) ? ' · '+esc(vec(U.lote)) : ''}</p>${lotCaja(U.lote) || '<p class="empty">Tu lote no tiene pagos registrados.</p>'}`;
 
   if (!isStaff()) return;
-  if (!S.cfg.cuota) { $('st').innerHTML = '<tbody><tr><td class="empty">Cargá la cuota mensual para calcular los saldos de cada lote.</td></tr></tbody>'; return; }
-  let rows = Object.keys(S.lotes).map(Number).filter(n=>S.lotes[n].st==='si' || S.pagos.some(p=>p.lote===n)).map(n=>({n, ...cuentaLote(n)}));
+  if (!(S.cargos||[]).length) { $('st').innerHTML = '<tbody><tr><td class="empty">Todavía no se generó ninguna cuota. Usá "Generar cuota mensual" para cargarla en la cuenta de cada lote.</td></tr></tbody>'; return; }
+  let rows = Object.keys(S.lotes).map(Number).filter(n=>S.lotes[n].st==='si' || S.pagos.some(p=>p.lote===n) || S.cargos.some(k=>k.lote===n)).map(n=>({n, ...cuentaLote(n)}));
   if ($('sd').checked) rows = rows.filter(r=>r.saldo<0);
   rows.sort((a,b)=>a.saldo-b.saldo || a.n-b.n);
   const deuda = rows.filter(r=>r.saldo<0).reduce((a,r)=>a-r.saldo,0);
-  $('st').innerHTML = rows.length ? `<thead><tr><th>Lote</th><th>Vecinos</th><th class="num">Pagado</th><th>Meses sin pagar</th><th class="num">Saldo</th></tr></thead><tbody>${
-    rows.map(r=>`<tr><td>${r.n}</td><td>${esc(vec(r.n))||'<span class="sub">sin cargar</span>'}</td><td class="num">${money(r.pagado)}</td><td>${r.adeuda.length ? r.adeuda.length+' ('+r.adeuda.slice(0,3).map(mLab).join(', ')+(r.adeuda.length>3?'…':'')+')' : '—'}</td><td class="num ${r.saldo<0?'neg':'ok'}"><b>${r.saldo<0?'Debe '+money(-r.saldo):r.saldo>0?'A favor '+money(r.saldo):'Al día'}</b></td></tr>`).join('')
-  }</tbody><tfoot><tr><td colspan="4">${rows.filter(r=>r.saldo<0).length} lotes con deuda</td><td class="num neg">${money(deuda)}</td></tr></tfoot>` : '<tbody><tr><td class="empty">Nadie debe. ¡Todos al día!</td></tr></tbody>';
+  $('st').innerHTML = rows.length ? `<thead><tr><th>Lote</th><th>Vecinos</th><th class="num">Cuotas</th><th class="num">Pagado</th><th>Meses sin pagar</th><th class="num">Saldo</th></tr></thead><tbody>${
+    rows.map(r=>`<tr><td>${r.n}</td><td>${esc(vec(r.n))||'<span class="sub">sin cargar</span>'}</td><td class="num">${money(r.cargado)}</td><td class="num">${money(r.pagado)}</td><td>${r.adeuda.length ? r.adeuda.length+' ('+r.adeuda.slice(0,3).map(mLab).join(', ')+(r.adeuda.length>3?'…':'')+')' : '—'}</td><td class="num ${r.saldo<0?'neg':'ok'}"><b>${r.saldo<0?'Debe '+money(-r.saldo):r.saldo>0?'A favor '+money(r.saldo):'Al día'}</b></td></tr>`).join('')
+  }</tbody><tfoot><tr><td colspan="5">${rows.filter(r=>r.saldo<0).length} lotes con deuda</td><td class="num neg">${money(deuda)}</td></tr></tfoot>` : '<tbody><tr><td class="empty">Nadie debe. ¡Todos al día!</td></tr></tbody>';
 }
 $('sd').addEventListener('change', renderBalance);
-$('cq').addEventListener('change', async () => { if (await act('cfg_save', { cuota:+$('cq').value||0 }, $('cmsg'))) { $('cmsg').textContent = 'Cuota guardada.'; if (!$('pa').value) $('pa').value = S.cfg.cuota||''; } });
-$('ci').addEventListener('change', async () => { if (isM($('ci').value) && await act('cfg_save', { inicio:$('ci').value }, $('cmsg'))) $('cmsg').textContent = 'Mes de inicio guardado.'; });
+$('cq').addEventListener('input', () => { $('gmb').classList.remove('warn'); renderCuotas(); });
+function renderCuotas(){
+  if (!isStaff()) return;
+  const por = {}; (S.cargos||[]).forEach(k=>{ (por[k.mes] = por[k.mes] || { n:0, t:0 }); por[k.mes].n++; por[k.mes].t += k.monto; });
+  const ms = Object.keys(por).sort().reverse();
+  const nAp = Object.values(S.lotes).filter(d=>d.st==='si').length, m = $('gm').value || MES;
+  if (!$('gmb').classList.contains('warn')) $('gmb').textContent = por[m] ? `Guardar cuota de ${mLab(m)} (completar lotes que falten)` : `Guardar cuota de ${mLab(m)}`;
+  $('cgl').innerHTML = ms.length ? `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Cuotas generadas</th><th class="num">Lotes</th><th class="num">Total</th><th></th></tr></thead><tbody>${
+    ms.map(x=>`<tr><td>${mLab(x)}</td><td class="num">${por[x].n}</td><td class="num">${money(por[x].t)}</td><td><button type="button" data-an="${x}">Anular</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Todavía no se generó ninguna cuota.</p>';
+  const si = S.cfg.saldo_inicial;
+  $('sib').innerHTML = si
+    ? `<div class="acct"><div class="st">${money(si.monto)}</div><div class="sub">al ${fDate(si.fecha)}${si.por ? ' · cargado por ' + esc(si.por) : ''}. Se suma al saldo en caja.</div>${isAdmin() ? '<div class="row"><button type="button" id="sic">Corregir (solo admin)</button></div>' : ''}</div>`
+    : `<p class="sub" style="margin:0">Plata que ya había en el fondo antes de empezar a usar el sistema. Se carga una sola vez.</p>
+       <div class="fg"><div><label for="sim">Monto ($)</label><input id="sim" type="number" step="1" inputmode="numeric"></div><div><label for="sif">Al día</label><input id="sif" type="date" value="${HOY}"></div></div>
+       <div class="row"><button type="button" class="pri" id="sig">Cargar saldo de inicio</button></div>`;
+  if ($('sic')) $('sic').onclick = async () => { const b=$('sic'); if (!b.classList.contains('warn')) { b.classList.add('warn'); b.style.background='var(--x)'; b.style.color='#fff'; b.textContent='¿Borrarlo para cargarlo de nuevo?'; return; } if (await act('saldo_inicial', { borrar:true }, $('simsg'), b)) $('simsg').textContent = 'Saldo de inicio borrado: cargalo de nuevo.'; };
+  if ($('sig')) $('sig').onclick = async () => { const b=$('sig'); if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent=`¿Confirmás ${money(+$('sim').value)}? Solo se carga una vez`; return; } if (await act('saldo_inicial', { monto:+$('sim').value, fecha:$('sif').value }, $('simsg'), b)) $('simsg').textContent = 'Saldo de inicio cargado.'; };
+}
+$('gm').addEventListener('input', () => { $('gmb').classList.remove('warn'); renderCuotas(); });
+$('gmb').onclick = async () => {
+  const b = $('gmb'), m = $('gm').value, v = +$('cq').value;
+  if (!isM(m)) { $('gmsg2').textContent = 'Elegí el mes.'; return; }
+  if (!(v > 0)) { $('gmsg2').textContent = 'Poné el valor de la cuota.'; $('cq').focus(); return; }
+  const nAp = Object.values(S.lotes).filter(d=>d.st==='si').length;
+  if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent = `¿Confirmás? ${money(v)} de ${mLab(m)} a ${nAp} lotes que aportan`; return; }
+  b.disabled = true;
+  try { const r = await call('cargo_generar', { mes:m, monto:v }); S = r.estado; refresh(); $('gmsg2').textContent = `Cuota de ${mLab(m)} guardada en ${money(v)}: ${r.nuevos ? `cargada a ${r.nuevos} lotes` : 'ningún lote nuevo'}${r.cambiados ? `, ${r.cambiados} actualizados al nuevo valor` : ''}.`; }
+  catch(e){ $('gmsg2').textContent = e.message; }
+  b.disabled = false; b.classList.remove('warn'); renderCuotas();
+};
+$('edb').onclick = async () => {
+  const b = $('edb');
+  if (MODE !== 'api') { $('edmsg').textContent = 'En el modo de prueba no se envían correos.'; return; }
+  let d; try { d = (await call('recordatorios')).deudores; } catch(e){ $('edmsg').textContent = e.message; return; }
+  const con = d.filter(x=>x.email && !x.reciente), sin = d.filter(x=>!x.email);
+  if (!con.length) { $('edmsg').textContent = d.length ? `Los ${d.length} lotes que deben no tienen correo cargado o ya fueron avisados hoy.` : 'Nadie debe. No hay nada para enviar.'; return; }
+  if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent = `¿Confirmás? Se envía a ${con.length} vecino${con.length>1?'s':''}`; $('edmsg').textContent = sin.length ? `${sin.length} lotes que deben no tienen correo (no les llega).` : ''; return; }
+  b.disabled = true; $('edmsg').textContent = 'Enviando…';
+  try { const r = await call('recordatorio_enviar', { lotes:con.map(x=>x.lote) }); $('edmsg').textContent = `Enviados: ${r.ok}${r.fallidos ? ` · fallaron ${r.fallidos}` : ''}${sin.length ? ` · ${sin.length} sin correo` : ''}.`; }
+  catch(e){ $('edmsg').textContent = e.message; }
+  b.disabled = false; b.classList.remove('warn'); b.textContent = 'Enviar a los vecinos la deuda a pagar';
+};
+$('cgl').addEventListener('click', async e => {
+  const b = e.target.closest('[data-an]'); if (!b) return;
+  if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent = '¿Seguro?'; return; }
+  if (await act('cargo_anular', { mes:b.dataset.an }, $('gmsg2'), b)) $('gmsg2').textContent = `Se anuló la cuota de ${mLab(b.dataset.an)}.`;
+});
 $('kb').onclick = async () => {
   $('kb').disabled = true;
   try { await call('clave', { actual:$('k1').value, nueva:$('k2').value }); $('kmsg').textContent = 'Clave cambiada.'; $('k1').value = ''; $('k2').value = ''; }
