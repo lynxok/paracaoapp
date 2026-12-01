@@ -1,0 +1,13 @@
+# No mostrar la configuración ni archivos internos
+<FilesMatch "^(config\.php|config\.sample\.php|README\.md|\.gitignore)$">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 /\.git
+
+Options -Indexes
+DirectoryIndex index.html
+
+# Forzar HTTPS
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]

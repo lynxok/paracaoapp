@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Altos del Paracao · Sereno</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: vecinal, amable y ordenado — la libreta de la tesorería del barrio.
+   IDEA: el plano del loteo pintado con verdes suaves; un ojito vigila cada casa que aporta.
+   PICTURE: el plano completo con ojitos girando, protagonista de la primera pantalla.
+   COLOUR and TYPE: menta, salvia y verde bosque, coral pastel para deudas; Nunito redondeada.
+   LAYOUT: plano grande con panel lateral tipo leyenda; pestañas para pagos, gastos y balance. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#eef6ef,#0f1d17);--paper:light-dark(#fbfdf9,#15271f);--ink:light-dark(#1e3a2f,#e3f1e8);
+ --mute:light-dark(#5d7a6b,#9bb7a8);--street:light-dark(#dcebdf,#1f3a2d);--line:light-dark(#c7dccb,#2c4a3b);
+ --lot:light-dark(#ffffff,#1a2f25);--si:light-dark(#bfe6c6,#2f6b4f);--siLine:light-dark(#7fc08f,#4f9a74);
+ --no:light-dark(#fbdcd8,#4d2a29);--noLine:light-dark(#eeb0a8,#7a4440);--x:light-dark(#d9665c,#f08a80);
+ --pri:light-dark(#2f6b4f,#7fd0a3);--priInk:light-dark(#ffffff,#0f1d17);--ok:light-dark(#2f7d4f,#8fd9ad);
+ --soft:light-dark(#e3f2e6,#1c3328);--lav:light-dark(#e9e4f7,#2a2740);
+ --head:light-dark(linear-gradient(115deg,#d6efdc,#eef8e8 55%,#e7eefa),linear-gradient(115deg,#173026,#15271f));
+ --sh:0 10px 30px light-dark(rgba(30,58,47,.08),rgba(0,0,0,.35))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--paper);padding:0 16px;font-weight:700;transition:background .15s,border-color .15s}
+button:hover{border-color:var(--siLine)}
+button.pri{background:var(--pri);color:var(--priInk);border-color:var(--pri)}
+button:disabled{opacity:.6;cursor:wait}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.lot:focus-visible{outline:3px solid var(--siLine);outline-offset:2px}
+input,select,textarea{width:100%;min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;background:var(--lot);padding:8px 12px}
+label{font-size:14px;color:var(--mute);display:block;margin:12px 0 4px;font-weight:600}
+textarea{min-height:90px;resize:vertical}
+
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px;
+ background:radial-gradient(600px 400px at 15% 20%,light-dark(#d4f0dc,#183a2a),transparent 70%),radial-gradient(500px 380px at 85% 80%,light-dark(#e6e0f7,#262342),transparent 70%),radial-gradient(400px 300px at 80% 10%,light-dark(#fde9dc,#2b2420),transparent 70%),var(--bg)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:28px;padding:34px;width:min(420px,100%);box-shadow:var(--sh)}
+.card h1{font-size:38px;line-height:1.05;margin:14px 0 4px;font-weight:900;text-wrap:balance}
+.card p{margin:0 0 6px;color:var(--mute)}
+.card button{width:100%;margin-top:20px}
+.tip{background:var(--soft);border-radius:14px;padding:10px 14px;font-size:14px;color:var(--mute);margin-top:16px}
+.err{color:var(--x);font-size:14px;min-height:22px;margin-top:8px;font-weight:700}
+.minimap{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin-top:8px}
+.minimap i{aspect-ratio:1/1.4;border-radius:3px;background:var(--street)}
+.minimap i.s{background:var(--si)}.minimap i.n{background:var(--no)}
+
+/* app shell */
+#app{display:none}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px max(2vw,14px);background:var(--head)}
+header h1{margin:0;font-size:26px;font-weight:900;line-height:1.1;display:flex;align-items:center;gap:10px}
+.who{display:flex;gap:10px;align-items:center;font-size:14px;flex-wrap:wrap}
+.chip{background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-weight:700}
+.chip.adm{background:var(--si);border-color:var(--siLine)}
+.banner{background:var(--lav);color:var(--ink);font-size:14px;padding:8px max(2vw,14px)}
+.tabs{display:flex;gap:4px;padding:0 max(2vw,14px);background:var(--paper);border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;border-radius:0;background:none;min-height:50px;padding:0 18px;color:var(--mute);border-bottom:4px solid transparent;flex:none}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--siLine)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px max(2vw,12px);max-width:1900px;margin:auto}
+.mapbox{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:8px;overflow:auto;box-shadow:var(--sh)}
+#map{width:100%;min-width:1000px;height:auto;display:block}
+.lot{cursor:pointer}
+.lot rect{fill:var(--lot);stroke:var(--line);stroke-width:1}
+.lot.si rect{fill:var(--si);stroke:var(--siLine)}
+.lot.no rect{fill:var(--no);stroke:var(--noLine)}
+.lot.nd rect{fill:url(#hatch)}
+.lot:hover rect{stroke:var(--pri);stroke-width:2}
+.lot.sel rect{stroke:var(--pri);stroke-width:3.5}
+.lot.mine rect{stroke:#8b7bd8;stroke-width:3}
+.lot text{font-size:11.5px;fill:var(--mute);text-anchor:middle;pointer-events:none;font-weight:800}
+.lot.si text{fill:var(--ink)}
+.lot.dim{opacity:.18}
+.x{stroke:var(--x);stroke-width:2.4;stroke-linecap:round;pointer-events:none}
+.eye{pointer-events:none;transform-box:fill-box;transform-origin:center;animation:spin 2.8s linear infinite}
+@keyframes spin{0%{transform:scaleX(1)}25%{transform:scaleX(.08)}50%{transform:scaleX(-1)}75%{transform:scaleX(.08)}100%{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.eye{animation:none}}
+.street{fill:var(--street)}
+.slab{font-size:11px;fill:var(--mute);font-weight:800;letter-spacing:.02em}
+aside{display:flex;flex-direction:column;gap:16px}
+.box{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:20px;box-shadow:var(--sh)}
+.box h2{margin:0 0 6px;font-size:22px;line-height:1.15;font-weight:900}
+.big{font-size:46px;font-weight:900;line-height:1}
+.bar{height:14px;border-radius:7px;background:var(--street);overflow:hidden;margin:12px 0 6px}
+.bar i{display:block;height:100%;background:var(--siLine);border-radius:7px}
+.leg{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--mute);margin-top:12px}
+.sw{display:inline-block;width:16px;height:16px;border-radius:5px;border:1px solid var(--line);vertical-align:-3px;margin-right:7px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chips button{min-height:36px;padding:0 13px;font-size:14px;border-radius:999px}
+.chips button[aria-pressed=true]{background:var(--pri);color:var(--priInk);border-color:var(--pri)}
+#det h2{font-size:32px;line-height:1.05}
+.tag{display:inline-block;font-size:13px;font-weight:800;padding:4px 12px;border-radius:999px;margin-top:8px}
+.tag.si{background:var(--si);color:var(--ink)}.tag.no{background:var(--no);color:var(--ink)}.tag.nd{background:var(--street)}.tag.mine{background:var(--lav)}
+.sub{font-size:14px;color:var(--mute)}
+.ppl{margin:12px 0 0;padding:0;list-style:none}.ppl li{padding:7px 0;border-bottom:1px dashed var(--line)}
+.row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}.row button{flex:1}
+.empty{color:var(--mute)}
+small.note{display:block;color:var(--mute);font-size:13px;margin-top:8px}
+.acct{margin-top:14px;background:var(--soft);border-radius:16px;padding:14px}
+.acct .st{font-weight:900;font-size:22px}
+.wrap{max-width:1400px;margin:auto;padding:16px max(2vw,12px);display:grid;gap:16px;align-items:start}
+.two{grid-template-columns:360px minmax(0,1fr)}
+.hd{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;margin-bottom:8px}
+.hd input{width:auto}
+.fg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.fg .full{grid-column:1/-1}
+.hint{font-size:13px;color:var(--mute);min-height:20px;margin-top:6px}
+.ok{color:var(--ok)}.neg{color:var(--x)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:13px;color:var(--mute);font-weight:700;text-align:left;padding:9px 8px;border-bottom:2px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:hover{background:var(--soft)}
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td button{min-height:34px;padding:0 12px;font-size:13px;border-radius:999px}
+td button.warn{background:var(--x);color:#fff;border-color:var(--x)}
+tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.kpi .v{font-size:clamp(26px,3vw,34px);font-weight:900;line-height:1.1;white-space:nowrap}
+.kpi .l{font-size:14px;color:var(--mute);font-weight:700}
+.kpi:first-child{background:linear-gradient(135deg,var(--si),var(--paper))}
+.mb{display:grid;gap:3px;min-width:90px}.mb i{display:block;height:8px;border-radius:4px}
+.mb .in{background:var(--siLine)}.mb .out{background:var(--noLine)}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin:0}.chk input[type=checkbox]{width:20px;min-height:20px}
+.scroll{overflow-x:auto}
+@media(max-width:1250px){main{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){header h1{font-size:21px}.card{padding:24px}.card h1{font-size:32px}
+ table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const r=c.closest('table').rows[0];c.dataset.l=(r&&r.parentNode.tagName==='THEAD'&&r.cells[i]?.textContent)||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section id="login">
+  <form class="card" id="lf" autocomplete="on">
+    <svg width="72" height="44" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -6 62 20 Q32 46 2 20Z" fill="#fff" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="10" fill="#7fc08f" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="4.5" fill="#1e3a2f"/><circle cx="35" cy="17" r="1.8" fill="#fff"/></svg>
+    <h1>Altos del Paracao</h1>
+    <p>Aportes al sereno del barrio.</p>
+    <div class="minimap" aria-hidden="true" id="mini"></div>
+    <label for="u">Usuario</label>
+    <input id="u" name="username" autocomplete="username" required>
+    <label for="p">Clave</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button class="pri" type="submit" id="lb">Ingresar</button>
+    <div class="err" id="lerr" role="alert"></div>
+    <div class="tip"><b>Vecinos:</b> el usuario es tu número de lote y la clave es el número seguido de <b>paracao</b> (por ejemplo, lote 12 → <b>12paracao</b>).</div>
+  </form>
+</section>
+
+<div id="app">
+  <header>
+    <h1><svg width="38" height="24" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -6 62 20 Q32 46 2 20Z" fill="#fff" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="10" fill="#7fc08f" stroke="#2f6b4f" stroke-width="3"/><circle cx="32" cy="20" r="4.5" fill="#1e3a2f"/></svg>Altos del Paracao · Sereno</h1>
+    <div class="who"><span class="chip" id="who"></span><button id="out" type="button">Salir</button></div>
+  </header>
+  <div class="banner" id="demo" hidden>Modo de prueba: los datos se guardan solo en este navegador. En el sitio de Hostinger se guardan en la base de datos.</div>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button type="button" role="tab" data-v="plano" aria-selected="true">Plano</button>
+    <button type="button" role="tab" data-v="pagos" data-adm aria-selected="false">Pagos</button>
+    <button type="button" role="tab" data-v="gastos" data-adm aria-selected="false">Gastos</button>
+    <button type="button" role="tab" data-v="balance" aria-selected="false">Balance y saldos</button>
+  </nav>
+
+  <main id="v-plano" class="view">
+    <div class="mapbox"><svg id="map" viewBox="20 6 1050 729" role="img" aria-label="Plano del barrio con los lotes que aportan, los que no y los sin habitar"></svg></div>
+    <aside>
+      <div class="box">
+        <div class="big"><span id="nSi">0</span> <span style="font-size:20px;font-weight:700">de <span id="nTot">0</span> casas habitadas aportan</span></div>
+        <div class="bar"><i id="pct"></i></div>
+        <div class="sub"><span id="pctT"></span> · <span id="nLot"></span> lotes en total</div>
+        <div class="leg">
+          <span><span class="sw" style="background:var(--si);border-color:var(--siLine)"></span>Viven y aportan (<b id="cSi"></b>)</span>
+          <span><span class="sw" style="background:var(--no);border-color:var(--noLine);color:var(--x);font-size:12px;line-height:14px;text-align:center;font-weight:900">✕</span>Viven y no aportan (<b id="cNo"></b>)</span>
+          <span><span class="sw" style="background:repeating-linear-gradient(45deg,var(--street) 0 3px,var(--lot) 3px 6px)"></span>Sin habitar / en construcción (<b id="cNd"></b>)</span>
+        </div>
+        <label for="q">Buscar lote o vecino</label>
+        <input id="q" placeholder="Ej: 112 o Pérez">
+        <div class="chips" id="flt">
+          <button type="button" data-f="all" aria-pressed="true">Todos</button>
+          <button type="button" data-f="si" aria-pressed="false">Aportan</button>
+          <button type="button" data-f="no" aria-pressed="false">No aportan</button>
+          <button type="button" data-f="nd" aria-pressed="false">Sin habitar</button>
+        </div>
+      </div>
+      <div class="box" id="det"></div>
+      <div class="box" data-adm>
+        <h2>Respaldo</h2>
+        <small class="note">Copiá todos los datos (lotes, pagos y gastos) o cargá un respaldo anterior. Sirve también para pasar lo cargado en modo de prueba a la base de datos.</small>
+        <div class="row"><button type="button" id="cp">Copiar respaldo</button><button type="button" id="imp">Pegar respaldo</button></div>
+        <div id="impbox" hidden><label for="impt">Pegá el respaldo. Reemplaza todos los datos actuales.</label><textarea id="impt"></textarea><div class="row"><button type="button" class="pri" id="impok">Cargar respaldo</button></div></div>
+        <div class="hint" id="bmsg" role="status"></div>
+      </div>
+    </aside>
+  </main>
+
+  <section id="v-pagos" class="view wrap two" hidden>
+    <form class="box" id="pf">
+      <h2>Registrar pago</h2>
+      <div class="fg">
+        <div class="full"><label for="pl">Lote</label><input id="pl" type="number" min="1" max="195" inputmode="numeric" required><div class="hint" id="plh"></div></div>
+        <div><label for="pm">Mes que paga</label><input id="pm" type="month" required></div>
+        <div><label for="pn">Cantidad de meses</label><select id="pn"></select></div>
+        <div><label for="pa">Monto por mes ($)</label><input id="pa" type="number" min="0" step="1" inputmode="numeric" required></div>
+        <div><label for="pd">Fecha de cobro</label><input id="pd" type="date" required></div>
+        <div class="full"><label for="pnt">Nota</label><input id="pnt" placeholder="Ej: efectivo, transferencia"></div>
+      </div>
+      <div class="row"><button class="pri" type="submit">Registrar pago</button></div>
+      <div class="hint" id="pmsg" role="status"></div>
+    </form>
+    <div class="box">
+      <div class="hd"><h2>Pagos registrados</h2><label class="chk" for="pfm">Cobrados en <input id="pfm" type="month"></label></div>
+      <div class="scroll"><table class="stack" id="pt"></table></div>
+    </div>
+  </section>
+
+  <section id="v-gastos" class="view wrap two" hidden>
+    <form class="box" id="gf">
+      <h2>Cargar gasto</h2>
+      <div class="fg">
+        <div class="full"><label for="gc">Concepto</label><input id="gc" required placeholder="Ej: sueldo sereno noviembre"></div>
+        <div><label for="gcat">Categoría</label><select id="gcat"><option>Sueldo del sereno</option><option>Garita / insumos</option><option>Luz / servicios</option><option>Mantenimiento</option><option>Otros</option></select></div>
+        <div><label for="ga">Monto ($)</label><input id="ga" type="number" min="0" step="1" inputmode="numeric" required></div>
+        <div class="full"><label for="gd2">Fecha</label><input id="gd2" type="date" required></div>
+      </div>
+      <div class="row"><button class="pri" type="submit">Cargar gasto</button></div>
+      <div class="hint" id="gmsg" role="status"></div>
+    </form>
+    <div class="box">
+      <div class="hd"><h2>Gastos cargados</h2><label class="chk" for="gfm">Del mes <input id="gfm" type="month"></label></div>
+      <div class="scroll"><table class="stack" id="gt"></table></div>
+    </div>
+  </section>
+
+  <section id="v-balance" class="view wrap" hidden>
+    <div class="kpis" id="kp"></div>
+    <div class="box">
+      <div class="hd"><h2>Balance mensual</h2><span class="sub">Ingresos según la fecha de cobro · gastos según su fecha</span></div>
+      <div class="scroll"><table class="stack" id="bt"></table></div>
+    </div>
+    <div class="wrap two" style="padding:0;max-width:none;margin:0;width:100%">
+      <div class="box">
+        <h2>Cuota</h2>
+        <div data-adm>
+          <label for="cq">Cuota mensual por lote ($)</label><input id="cq" type="number" min="0" step="1" inputmode="numeric" placeholder="Ej: 15000">
+          <label for="ci">Se cobra desde</label><input id="ci" type="month">
+          <div class="hint" id="cmsg" role="status"></div>
+          <small class="note">Con estos dos datos se calcula cuánto debe o tiene a favor cada vecino que aporta.</small>
+        </div>
+        <div data-con id="cuotaTxt"></div>
+        <div data-adm data-api style="margin-top:18px">
+          <h2 style="font-size:18px">Cambiar mi clave</h2>
+          <label for="k1">Clave actual</label><input id="k1" type="password" autocomplete="current-password">
+          <label for="k2">Clave nueva (mínimo 8 caracteres)</label><input id="k2" type="password" autocomplete="new-password">
+          <div class="row"><button type="button" id="kb">Cambiar clave</button></div>
+          <div class="hint" id="kmsg" role="status"></div>
+        </div>
+      </div>
+      <div class="box" data-adm>
+        <div class="hd"><h2>Saldos por lote</h2><label class="chk" for="sd"><input id="sd" type="checkbox"> Solo los que deben</label></div>
+        <div class="scroll"><table class="stack" id="st"></table></div>
+      </div>
+      <div class="box" data-con>
+        <h2>Tu cuenta</h2>
+        <div id="mine"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const range = (a,b) => { const r=[]; if(a<=b) for(let i=a;i<=b;i++) r.push(i); else for(let i=a;i>=b;i--) r.push(i); return r };
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+const HOY = iso(new Date()), MES = HOY.slice(0,7);
+const MN = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const mLab = m => { const [y,k] = m.split('-').map(Number); return `${MN[k-1]} ${y}` };
+const addM = (m,k) => { const [y,mm] = m.split('-').map(Number), t = y*12+mm-1+k; return `${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}` };
+const months = (a,b) => { const r=[]; let m=a; while (m<=b && r.length<600) { r.push(m); m=addM(m,1); } return r };
+const fDate = d => { const [y,m,dd] = d.split('-'); return `${dd}/${m}/${y}` };
+const money = n => new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(n||0);
+const isM = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v||''), isD = v => /^\d{4}-\d{2}-\d{2}$/.test(v||'');
+const TOTAL = 195;
+const LBL = { si:'Viven y aportan al sereno', no:'Viven y no aportan', nd:'Sin habitar / en construcción' };
+
+/* ===== Geometría del plano (reconstruida del plano en papel) ===== */
+const geo = [];
+const row = (nums,x,y,w,h) => { const lw=w/nums.length; nums.forEach((n,i)=>geo.push({n,x:x+i*lw,y,w:lw,h})) };
+const col = (nums,x,y,w,h) => { const lh=h/nums.length; nums.forEach((n,i)=>geo.push({n,x,y:y+i*lh,w,h:lh})) };
+row(range(1,11),40,70,260,80);   row(range(47,57),40,150,260,80);
+row(range(12,24),330,70,310,80); row(range(58,71),330,150,310,80);
+row(range(25,37),670,70,270,80); col(range(38,40),940,70,60,160); row(range(72,82),670,150,270,80);
+row(range(83,95),330,262,310,80); row(range(107,96),330,342,310,80);
+row(range(108,117),670,262,270,80); col(range(41,46),940,262,60,160); row(range(127,118),670,342,270,80);
+row(range(128,138),40,454,260,80); row(range(149,139),40,534,260,80);
+row(range(150,160),330,454,310,80); row(range(170,161),330,534,310,80);
+row(range(171,178),670,454,330,80);
+row(range(179,187),40,646,260,80); row(range(188,195),330,646,310,80);
+
+/* ===== Conexión: servidor (Hostinger) o modo de prueba en el navegador ===== */
+let MODE = 'api', U = null;
+let S = { lotes:{}, pagos:[], gastos:[], cfg:{ cuota:0, inicio:MES } };
+const isAdmin = () => !!U && U.rol === 'admin';
+
+async function call(a, body){
+  if (MODE === 'local') return Local.call(a, body || {});
+  let r, j;
+  try { r = await fetch('api.php?a='+a, { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Req':'1'}, body:JSON.stringify(body||{}) }); }
+  catch(e){ throw new Error('Sin conexión con el servidor. Probá de nuevo.'); }
+  try { j = await r.json(); } catch(e){ throw new Error('El servidor respondió con un error.'); }
+  if (!r.ok) { const e = new Error(j.error || 'Error del servidor.'); e.code = r.status; throw e; }
+  return j;
+}
+
+/* Modo de prueba: imita al servidor guardando en este navegador */
+const Local = (() => {
+  const KEY = 'altos-paracao-v2', SKEY = 'ap-user-v2';
+  const ADMIN_SHA = '6f5f7c83f03052d5335f4045818f270d861e71ec1411be631ac1380a69d85e4b'; /* clave de la tesorería en modo de prueba (cifrada) */
+  const INI_SI = [3,11,47,50,51,52,53,54,55,57,58,59,60,61,62,67,71,78,85,86,87,88,96,102,103,109,110,112,114,115,125,128,129,130,131,132,136,138,150,153,159,160,161,164,170,173,193,195];
+  const INI_NO = [7,9,15,69,81,44,45,116,91,93,99,100,101,105,135,140,141,143,145,146,151,154,155,166,167,168,172,174,175,177,178,182,183,184,185,188,189,190,194];
+  const get = k => { try { return localStorage.getItem(k) } catch(e){ return null } };
+  const put = (k,v) => { try { localStorage.setItem(k,v) } catch(e){} };
+  const sget = () => { try { return JSON.parse(sessionStorage.getItem(SKEY)) } catch(e){ return null } };
+  const sput = v => { try { v ? sessionStorage.setItem(SKEY, JSON.stringify(v)) : sessionStorage.removeItem(SKEY) } catch(e){} };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+  function load(){
+    let db = null;
+    try { db = JSON.parse(get(KEY)); } catch(e){}
+    if (!db) {
+      db = { lotes:{}, pagos:[], gastos:[], cfg:{ cuota:0, inicio:MES } };
+      for (let n=1;n<=TOTAL;n++) db.lotes[n] = { st: INI_SI.includes(n)?'si':INI_NO.includes(n)?'no':'nd', vecinos:'', nota:'' };
+      try { const o = JSON.parse(get('altos-paracao-v1')); if (o) for (const k in o) if (db.lotes[k]) Object.assign(db.lotes[k], o[k]); } catch(e){}
+      try { const c = JSON.parse(get('altos-paracao-caja-v1')); if (c) { db.pagos = c.pagos||[]; db.gastos = c.gastos||[]; if (c.cfg) db.cfg = { cuota:+c.cfg.cuota||0, inicio:isM(c.cfg.inicio)?c.cfg.inicio:MES }; } } catch(e){}
+    }
+    return db;
+  }
+  const save = db => put(KEY, JSON.stringify(db));
+  function view(db, u){
+    const adm = u.rol === 'admin', lotes = {};
+    for (const n in db.lotes) lotes[n] = { ...db.lotes[n], nota: adm || +n===u.lote ? db.lotes[n].nota : '' };
+    return { lotes, cfg:{...db.cfg},
+      pagos: db.pagos.map(p => adm || p.lote===u.lote ? {...p} : { id:'', lote:null, mes:p.mes, fecha:p.fecha, monto:p.monto, nota:'' }),
+      gastos: db.gastos.map(g => ({ ...g, id: adm ? g.id : '' })) };
+  }
+  const err = (m,c=400) => { const e = new Error(m); e.code = c; throw e; };
+  function call(a, b){
+    const u = sget(), db = load();
+    const need = () => { if (!u) err('Tenés que ingresar.',401); if (u.rol!=='admin') err('Solo la tesorería puede hacer cambios.',403); };
+    switch (a) {
+      case 'me': return { user:u };
+      case 'login': return (async () => {
+        const usr = String(b.u||'').trim(), pwd = String(b.p||'');
+        let user = null;
+        if (/^\d+$/.test(usr) && +usr>=1 && +usr<=TOTAL) { if (pwd.toLowerCase() === (+usr)+'paracao') user = { name:'Lote '+(+usr), rol:'consulta', lote:+usr }; }
+        else if (usr.toLowerCase()==='tesorera' && crypto.subtle) {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pwd));
+          const hex = [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join('');
+          if (hex === ADMIN_SHA) user = { name:'Tesorera', rol:'admin', lote:null };
+        }
+        if (!user) err('Usuario o clave incorrectos.',401);
+        sput(user); return { user };
+      })();
+      case 'logout': sput(null); return { ok:true };
+      case 'state': if (!u) err('Tenés que ingresar.',401); return view(db,u);
+      case 'lote_save': need(); if (!db.lotes[b.n] || !LBL[b.st]) err('Datos del lote no válidos.'); db.lotes[b.n] = { st:b.st, vecinos:String(b.vecinos||'').slice(0,2000), nota:String(b.nota||'').slice(0,500) }; break;
+      case 'pago_add': {
+        need(); const k = Math.max(1,Math.min(12,+b.k||1));
+        if (!db.lotes[b.lote]) err('Revisá el número de lote.'); if (!isM(b.mes)) err('Elegí de qué mes es el pago.');
+        if (!(+b.monto>0)) err('Poné el monto.'); if (!isD(b.fecha)) err('Poné la fecha de cobro.');
+        for (let i=0;i<k;i++) db.pagos.push({ id:uid(), lote:+b.lote, mes:addM(b.mes,i), fecha:b.fecha, monto:+b.monto, nota:String(b.nota||'') });
+        db.lotes[b.lote].st = 'si'; break;
+      }
+      case 'pago_del': need(); db.pagos = db.pagos.filter(p=>p.id!==b.id); break;
+      case 'gasto_add': need(); if (!String(b.concepto||'').trim() || !(+b.monto>0) || !isD(b.fecha)) err('Completá concepto, monto y fecha.');
+        db.gastos.push({ id:uid(), fecha:b.fecha, concepto:String(b.concepto).trim(), cat:String(b.cat||'Otros'), monto:+b.monto }); break;
+      case 'gasto_del': need(); db.gastos = db.gastos.filter(g=>g.id!==b.id); break;
+      case 'cfg_save': need(); if (b.cuota!==undefined) db.cfg.cuota = Math.max(0,+b.cuota||0); if (isM(b.inicio)) db.cfg.inicio = b.inicio; break;
+      case 'import': {
+        need(); if (!b.lotes || typeof b.lotes!=='object') err('El respaldo no es válido.');
+        for (const n in b.lotes) if (db.lotes[n] && b.lotes[n]) db.lotes[n] = { st:LBL[b.lotes[n].st]?b.lotes[n].st:'nd', vecinos:String(b.lotes[n].vecinos||''), nota:String(b.lotes[n].nota||'') };
+        const c = b.caja || {};
+        if (Array.isArray(c.pagos)) db.pagos = c.pagos.filter(p=>db.lotes[p.lote]&&isM(p.mes)&&isD(p.fecha)&&+p.monto>0).map(p=>({ id:uid(), lote:+p.lote, mes:p.mes, fecha:p.fecha, monto:+p.monto, nota:String(p.nota||'') }));
+        if (Array.isArray(c.gastos)) db.gastos = c.gastos.filter(g=>isD(g.fecha)&&+g.monto>0).map(g=>({ id:uid(), fecha:g.fecha, concepto:String(g.concepto||'Gasto'), cat:String(g.cat||'Otros'), monto:+g.monto }));
+        if (c.cfg) { db.cfg.cuota = Math.max(0,+c.cfg.cuota||0); if (isM(c.cfg.inicio)) db.cfg.inicio = c.cfg.inicio; }
+        break;
+      }
+      case 'clave': err('En el modo de prueba no se puede cambiar la clave. Hacelo en el sitio de Hostinger.');
+      default: err('Acción desconocida.',404);
+    }
+    save(db); return view(db,u);
+  }
+  return { call };
+})();
+
+/* Ejecuta una acción, actualiza la pantalla y muestra errores en msgEl */
+async function act(a, body, msgEl, btn){
+  if (btn) btn.disabled = true;
+  try { S = await call(a, body); refresh(); return true; }
+  catch(e){ if (e.code === 401) { location.reload(); return false; } if (msgEl) msgEl.textContent = e.message; return false; }
+  finally { if (btn) btn.disabled = false; }
+}
+
+/* ===== Plano ===== */
+let sel = null, filt = 'all', q = '', lastMsg = '';
+const svg = $('map');
+const vec = n => (S.lotes[n]?.vecinos || '').split('\n').map(x=>x.trim()).filter(Boolean).join(', ');
+
+function drawMap(){
+  const st = [
+    `<defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--lot)"/><rect width="2.5" height="7" fill="var(--street)"/></pattern></defs>`,
+    `<rect class="street" x="20" y="28" width="1040" height="36" rx="6"/><text class="slab" x="520" y="51" text-anchor="middle">CALLE PÚBLICA 832 · ancho 25 m</text>`,
+    `<rect class="street" x="20" y="232" width="990" height="28"/><text class="slab" x="520" y="250" text-anchor="middle">CALLE TRANSVERSAL</text>`,
+    `<rect class="street" x="20" y="424" width="990" height="28"/><text class="slab" x="520" y="442" text-anchor="middle">CALLE TRANSVERSAL</text>`,
+    `<rect class="street" x="20" y="616" width="650" height="28"/><text class="slab" x="170" y="634" text-anchor="middle">CALLE TRANSVERSAL</text>`,
+    `<rect class="street" x="302" y="64" width="26" height="670"/><text class="slab" transform="translate(319,560) rotate(-90)">PERPENDICULAR</text>`,
+    `<rect class="street" x="642" y="64" width="26" height="670"/><text class="slab" transform="translate(659,610) rotate(-90)">PERPENDICULAR</text>`,
+    `<rect class="street" x="1006" y="28" width="54" height="600" rx="6"/><text class="slab" transform="translate(1038,470) rotate(-90)">AV. EJÉRCITO · 25 m</text>`,
+    `<rect x="40" y="262" width="260" height="160" rx="10" fill="var(--soft)" stroke="var(--line)"/><text x="170" y="347" text-anchor="middle" font-size="18" font-weight="900" fill="var(--mute)">Reserva</text>`,
+    `<g transform="translate(1035,690)"><circle r="22" fill="var(--paper)" stroke="var(--line)"/><path d="M0 -16 L6 4 L0 -1 L-6 4Z" fill="var(--pri)"/><text y="16" text-anchor="middle" font-size="11" font-weight="900" fill="var(--ink)">N</text></g>`,
+    `<text x="1030" y="22" text-anchor="end" font-size="12" font-weight="900" fill="var(--pri)">INGRESO ↓</text>`
+  ].join('');
+  const lots = geo.map(g => {
+    const d = S.lotes[g.n] || {st:'nd'}, cx = g.x+g.w/2, s = Math.min(g.w,g.h);
+    let mark = '';
+    if (d.st === 'si') {
+      const ew = Math.min(24, g.w*.86), eh = ew*.62, ey = g.y + Math.max(eh/2+4, g.h*.32);
+      mark = `<g class="eye" style="animation-delay:-${((g.n*0.37)%2.8).toFixed(2)}s"><path d="M${cx-ew/2} ${ey} Q${cx} ${ey-eh} ${cx+ew/2} ${ey} Q${cx} ${ey+eh} ${cx-ew/2} ${ey}Z" fill="#fff" stroke="#2f6b4f" stroke-width="1.3"/><circle cx="${cx}" cy="${ey}" r="${eh*.42}" fill="#5fb38a"/><circle cx="${cx}" cy="${ey}" r="${eh*.2}" fill="#1e3a2f"/><circle cx="${cx+eh*.12}" cy="${ey-eh*.14}" r="${eh*.08}" fill="#fff"/></g>`;
+    } else if (d.st === 'no') {
+      const r = Math.min(s*.34, 10), my = g.y + g.h*.32;
+      mark = `<path class="x" d="M${cx-r} ${my-r}L${cx+r} ${my+r}M${cx+r} ${my-r}L${cx-r} ${my+r}"/>`;
+    }
+    const ty = g.h > 40 ? g.y+g.h*.8 : g.y+g.h/2+4;
+    const mine = U && U.lote === g.n ? ' mine' : '';
+    return `<g class="lot ${d.st}${sel===g.n?' sel':''}${mine}" data-n="${g.n}" tabindex="0" role="button" aria-label="Lote ${g.n}"><rect x="${g.x+.6}" y="${g.y+.6}" width="${g.w-1.2}" height="${g.h-1.2}" rx="3"/>${mark}<text x="${cx}" y="${ty}">${g.n}</text></g>`;
+  }).join('');
+  svg.innerHTML = st + lots;
+  applyFilter();
+}
+function applyFilter(){
+  const t = q.trim().toLowerCase();
+  svg.querySelectorAll('.lot').forEach(el => {
+    const n = +el.dataset.n, d = S.lotes[n] || {st:'nd',vecinos:''};
+    const okF = filt==='all' || d.st===filt, okQ = !t || String(n)===t || d.vecinos.toLowerCase().includes(t);
+    el.classList.toggle('dim', !(okF && okQ));
+  });
+}
+function stats(){
+  const v = Object.values(S.lotes), si = v.filter(d=>d.st==='si').length, no = v.filter(d=>d.st==='no').length, hab = si+no, p = hab ? si/hab*100 : 0;
+  $('nSi').textContent = si; $('nTot').textContent = hab; $('cSi').textContent = si; $('cNo').textContent = no; $('cNd').textContent = v.length-hab;
+  $('pct').style.width = p.toFixed(1)+'%'; $('pctT').textContent = Math.round(p)+'% de las casas habitadas'; $('nLot').textContent = v.length;
+}
+
+/* ===== Cuentas ===== */
+function cuentaLote(n){
+  const ps = S.pagos.filter(p=>p.lote===n), pagado = ps.reduce((a,p)=>a+p.monto,0);
+  const hechos = new Set(ps.map(p=>p.mes)), cq = S.cfg.cuota;
+  const deben = S.cfg.inicio <= MES ? months(S.cfg.inicio, MES) : [];
+  const adeuda = deben.filter(m=>!hechos.has(m));
+  return { ps, pagado, adeuda, saldo: cq ? pagado - deben.length*cq : null };
+}
+const puedeVerCuenta = n => isAdmin() || (U && U.lote === n);
+function lotCaja(n){
+  if (!puedeVerCuenta(n)) return '';
+  const c = cuentaLote(n);
+  if (!c.ps.length && S.lotes[n].st!=='si') return '';
+  const last = c.ps.slice().sort((a,b)=>b.mes.localeCompare(a.mes)).slice(0,6);
+  return `<div class="acct"><b>Cuenta del lote</b>
+    ${c.saldo!==null ? `<div class="st ${c.saldo<0?'neg':'ok'}">${c.saldo<0?'Debe '+money(-c.saldo):'Al día'+(c.saldo>0?' · a favor '+money(c.saldo):'')}</div>`:''}
+    ${c.adeuda.length ? `<div class="sub">Meses sin pagar: ${c.adeuda.map(mLab).join(', ')}</div>`:''}
+    ${last.length ? `<ul class="ppl">${last.map(p=>`<li>${mLab(p.mes)} · <b>${money(p.monto)}</b> <span class="sub">(cobrado ${fDate(p.fecha)})</span></li>`).join('')}</ul>` : '<p class="empty">Sin pagos registrados.</p>'}</div>`;
+}
+function nextMes(n){
+  const ps = S.pagos.filter(p=>p.lote===n).map(p=>p.mes).sort();
+  return ps.length && ps[ps.length-1] >= MES ? addM(ps[ps.length-1],1) : MES;
+}
+
+/* ===== Panel del lote ===== */
+function showDet(mode){
+  const box = $('det');
+  if (sel == null) { box.innerHTML = '<p class="empty">Tocá un lote del plano para ver quién vive ahí.</p>'; return; }
+  const d = S.lotes[sel], ppl = d.vecinos.split('\n').map(s=>s.trim()).filter(Boolean);
+  const mine = U && U.lote === sel ? ' <span class="tag mine">Tu lote</span>' : '';
+  if (mode === 'pago' && isAdmin()) {
+    const c = cuentaLote(sel), sug = c.adeuda[0] || nextMes(sel);
+    box.innerHTML = `<h2>Lote ${sel}</h2><div class="sub">${esc(ppl.join(', ')) || 'Vecinos sin cargar'}</div>
+      <b style="display:block;margin-top:14px">¿De qué mes es el pago?</b>
+      ${c.adeuda.length ? `<div class="chips" id="qm">${c.adeuda.slice(0,8).map(m=>`<button type="button" data-m="${m}" aria-pressed="${m===sug}">${mLab(m)}</button>`).join('')}</div>` : ''}
+      <div class="fg">
+        <div><label for="xm">Mes</label><input id="xm" type="month" value="${sug}"></div>
+        <div><label for="xn">Cantidad de meses</label><select id="xn">${range(1,12).map(i=>`<option>${i}</option>`).join('')}</select></div>
+        <div><label for="xa">Monto por mes ($)</label><input id="xa" type="number" min="0" step="1" inputmode="numeric" value="${S.cfg.cuota||''}"></div>
+        <div><label for="xd">Fecha de cobro</label><input id="xd" type="date" value="${HOY}"></div>
+        <div class="full"><label for="xt">Nota</label><input id="xt" placeholder="Ej: efectivo, transferencia"></div>
+      </div>
+      <div class="hint" id="xmsg" role="status"></div>
+      <div class="row"><button type="button" id="xc">Cancelar</button><button type="button" class="pri" id="xg">Guardar pago</button></div>`;
+    const qm = $('qm');
+    if (qm) qm.onclick = e => { const b = e.target.closest('button'); if (!b) return; $('xm').value = b.dataset.m; qm.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x===b)); };
+    $('xm').oninput = () => qm && qm.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x.dataset.m===$('xm').value));
+    $('xc').onclick = () => showDet();
+    $('xg').onclick = async () => {
+      const k = +$('xn').value, mes = $('xm').value, m = +$('xa').value, n = sel;
+      if (await act('pago_add', { lote:n, mes, k, monto:m, fecha:$('xd').value, nota:$('xt').value }, $('xmsg'), $('xg'))) {
+        lastMsg = `Pago guardado: ${k>1 ? k+' meses desde '+mLab(mes) : mLab(mes)}, total ${money(m*k)}.`; showDet();
+      }
+    };
+    (S.cfg.cuota ? $('xg') : $('xa')).focus();
+  } else if (mode === 'edit' && isAdmin()) {
+    box.innerHTML = `<h2>Lote ${sel}</h2>
+      <label for="fs">Estado</label><select id="fs">${Object.keys(LBL).map(k=>`<option value="${k}"${k===d.st?' selected':''}>${LBL[k]}</option>`).join('')}</select>
+      <label for="fv">Vecinos (uno por línea)</label><textarea id="fv">${esc(d.vecinos)}</textarea>
+      <label for="fn">Nota interna</label><input id="fn" value="${esc(d.nota)}" placeholder="Ej: pagó hasta noviembre">
+      <div class="hint" id="fmsg" role="status"></div>
+      <div class="row"><button type="button" id="cn">Cancelar</button><button type="button" class="pri" id="gd">Guardar</button></div>`;
+    $('cn').onclick = () => showDet();
+    $('gd').onclick = async () => { if (await act('lote_save', { n:sel, st:$('fs').value, vecinos:$('fv').value, nota:$('fn').value }, $('fmsg'), $('gd'))) showDet(); };
+    $('fv').focus();
+  } else {
+    box.innerHTML = `<h2>Lote ${sel}</h2><span class="tag ${d.st}">${LBL[d.st]}</span>${mine}
+      ${ppl.length ? `<ul class="ppl">${ppl.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>` : '<p class="empty">Todavía no hay vecinos cargados.</p>'}
+      ${d.nota ? `<small class="note">${esc(d.nota)}</small>` : ''}
+      ${lastMsg ? `<div class="hint ok" role="status" style="font-weight:800">${esc(lastMsg)}</div>` : ''}
+      ${lotCaja(sel)}
+      ${isAdmin() ? `<div class="row"><button type="button" class="pri" id="rp">Registrar pago</button><button type="button" id="ed">Editar lote</button></div>` : ''}`;
+    lastMsg = '';
+    if (isAdmin()) { $('ed').onclick = () => showDet('edit'); $('rp').onclick = () => showDet('pago'); }
+  }
+}
+function pick(n){ sel = n; lastMsg = ''; drawMap(); showDet(); if (innerWidth <= 1250 && $('det').scrollIntoView) $('det').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+svg.addEventListener('click', e => { const g = e.target.closest('.lot'); if (g) pick(+g.dataset.n); });
+svg.addEventListener('keydown', e => { const g = e.target.closest('.lot'); if (g && (e.key==='Enter'||e.key===' ')) { e.preventDefault(); pick(+g.dataset.n); } });
+$('q').addEventListener('input', e => { q = e.target.value; applyFilter(); const t = q.trim(); if (S.lotes[t]) { sel = +t; showDet(); svg.querySelectorAll('.lot').forEach(l=>l.classList.toggle('sel', +l.dataset.n===sel)); } });
+$('flt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; $('flt').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x===b)); applyFilter(); });
+
+/* ===== Respaldo ===== */
+const backup = () => JSON.stringify({ lotes:S.lotes, caja:{ pagos:S.pagos, gastos:S.gastos, cfg:S.cfg } });
+$('cp').onclick = async () => {
+  try { await navigator.clipboard.writeText(backup()); $('bmsg').textContent = 'Respaldo copiado. Pegalo en un archivo de texto para guardarlo.'; }
+  catch(e){ $('impbox').hidden = false; $('impt').value = backup(); $('impt').select(); $('bmsg').textContent = 'Copialo manualmente del recuadro.'; }
+};
+$('imp').onclick = () => { $('impbox').hidden = false; $('impt').value = ''; $('impt').focus(); };
+$('impok').onclick = async () => {
+  let raw; try { raw = JSON.parse($('impt').value); } catch(e){ $('bmsg').textContent = 'El texto pegado no es un respaldo válido.'; return; }
+  const body = raw.lotes ? { lotes:raw.lotes, caja:raw.caja||{} } : { lotes:raw, caja:{} };
+  if (await act('import', body, $('bmsg'), $('impok'))) { $('impbox').hidden = true; $('bmsg').textContent = 'Respaldo cargado.'; }
+};
+
+/* ===== Pagos ===== */
+function delBtn(id){ return `<button type="button" data-del="${esc(id)}">Borrar</button>` }
+function armDel(tbl, action){
+  tbl.onclick = async e => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    if (!b.classList.contains('warn')) { b.classList.add('warn'); b.textContent = '¿Seguro?'; setTimeout(()=>{ if (b.isConnected){ b.classList.remove('warn'); b.textContent='Borrar'; } }, 3500); return; }
+    await act(action, { id:b.dataset.del }, null, b);
+  };
+}
+function renderPagos(){
+  const f = $('pfm').value, rows = S.pagos.filter(p=>p.lote && (!f || p.fecha.slice(0,7)===f)).sort((a,b)=>b.fecha.localeCompare(a.fecha) || b.lote-a.lote);
+  const tot = rows.reduce((a,p)=>a+p.monto,0);
+  $('pt').innerHTML = rows.length ? `<thead><tr><th>Cobrado</th><th>Lote</th><th>Vecinos</th><th>Mes pagado</th><th class="num">Monto</th><th>Nota</th><th></th></tr></thead><tbody>${
+    rows.map(p=>`<tr><td>${fDate(p.fecha)}</td><td>${p.lote}</td><td>${esc(vec(p.lote))||'<span class="sub">sin cargar</span>'}</td><td>${mLab(p.mes)}</td><td class="num">${money(p.monto)}</td><td>${esc(p.nota)}</td><td>${delBtn(p.id)}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td colspan="4">${rows.length} pagos</td><td class="num">${money(tot)}</td><td colspan="2"></td></tr></tfoot>` : `<tbody><tr><td class="empty">${f?'No hay pagos cobrados en '+mLab(f)+'.':'Todavía no hay pagos. Registrá el primero con el formulario o tocando un lote en el plano.'}</td></tr></tbody>`;
+}
+function lotHint(){
+  const n = +$('pl').value, h = $('plh');
+  if (!S.lotes[n]) { h.textContent = $('pl').value ? 'Ese número de lote no existe (1 a 195).' : ''; return; }
+  const d = S.lotes[n], c = cuentaLote(n);
+  h.innerHTML = `<b>${esc(vec(n)) || 'Vecinos sin cargar'}</b> · ${LBL[d.st]}${d.st!=='si' ? ' — al registrar el pago pasa a "Viven y aportan"' : ''}`;
+  if (!$('pm').dataset.touched) $('pm').value = c.adeuda[0] || nextMes(n);
+}
+$('pn').innerHTML = range(1,12).map(i=>`<option value="${i}">${i}</option>`).join('');
+const resetPF = () => { $('pm').value = MES; delete $('pm').dataset.touched; $('pn').value = '1'; $('pd').value = HOY; $('pa').value = S.cfg.cuota || ''; $('pnt').value = ''; };
+$('pl').addEventListener('input', lotHint);
+$('pm').addEventListener('input', () => $('pm').dataset.touched = '1');
+$('pf').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = +$('pl').value, k = +$('pn').value, mes = $('pm').value, m = +$('pa').value;
+  if (await act('pago_add', { lote:n, mes, k, monto:m, fecha:$('pd').value, nota:$('pnt').value }, $('pmsg'), e.submitter)) {
+    $('pmsg').textContent = `Listo: lote ${n}, ${k>1 ? k+' meses desde '+mLab(mes) : mLab(mes)}, total ${money(m*k)}.`;
+    $('pl').value = ''; $('plh').textContent = ''; resetPF(); $('pl').focus();
+  }
+});
+$('pfm').addEventListener('input', renderPagos);
+armDel($('pt'), 'pago_del');
+
+/* ===== Gastos ===== */
+function renderGastos(){
+  const f = $('gfm').value, rows = S.gastos.filter(g=>!f || g.fecha.slice(0,7)===f).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  const tot = rows.reduce((a,g)=>a+g.monto,0);
+  $('gt').innerHTML = rows.length ? `<thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th class="num">Monto</th><th></th></tr></thead><tbody>${
+    rows.map(g=>`<tr><td>${fDate(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.cat)}</td><td class="num">${money(g.monto)}</td><td>${isAdmin()?delBtn(g.id):''}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td colspan="3">${rows.length} gastos</td><td class="num">${money(tot)}</td><td></td></tr></tfoot>` : `<tbody><tr><td class="empty">${f?'No hay gastos en '+mLab(f)+'.':'Todavía no hay gastos cargados.'}</td></tr></tbody>`;
+}
+$('gd2').value = HOY;
+$('gf').addEventListener('submit', async e => {
+  e.preventDefault();
+  const m = +$('ga').value;
+  if (await act('gasto_add', { fecha:$('gd2').value, concepto:$('gc').value, cat:$('gcat').value, monto:m }, $('gmsg'), e.submitter)) {
+    $('gmsg').textContent = `Gasto cargado: ${money(m)}.`; $('gc').value = ''; $('ga').value = ''; $('gc').focus();
+  }
+});
+$('gfm').addEventListener('input', renderGastos);
+armDel($('gt'), 'gasto_del');
+
+/* ===== Balance ===== */
+function renderBalance(){
+  const all = [...S.pagos.map(p=>p.fecha.slice(0,7)), ...S.gastos.map(g=>g.fecha.slice(0,7)), MES];
+  const first = all.reduce((a,b)=>a<b?a:b), last = all.reduce((a,b)=>a>b?a:b);
+  let acc = 0;
+  const ms = months(first, last).map(m => {
+    const ing = S.pagos.filter(p=>p.fecha.startsWith(m)).reduce((a,p)=>a+p.monto,0);
+    const gas = S.gastos.filter(g=>g.fecha.startsWith(m)).reduce((a,g)=>a+g.monto,0);
+    acc += ing - gas; return { m, ing, gas, res: ing-gas, acc };
+  });
+  const mx = Math.max(1, ...ms.map(x=>Math.max(x.ing,x.gas)));
+  const cur = ms.find(x=>x.m===MES) || {ing:0,gas:0,res:0};
+  const tIng = ms.reduce((a,x)=>a+x.ing,0), tGas = ms.reduce((a,x)=>a+x.gas,0);
+  const nAp = Object.values(S.lotes).filter(d=>d.st==='si').length, esperado = S.cfg.cuota * nAp;
+  const cobradoMes = S.pagos.filter(p=>p.mes===MES).reduce((a,p)=>a+p.monto,0);
+  $('kp').innerHTML = [
+    ['Saldo en caja', money(acc), acc<0?'neg':'', `Ingresos ${money(tIng)} − gastos ${money(tGas)}`],
+    [`Ingresos de ${mLab(MES)}`, money(cur.ing), '', esperado ? `Cuota de ${mLab(MES)}: cobrado ${money(cobradoMes)} de ${money(esperado)}` : 'Falta cargar la cuota mensual'],
+    [`Gastos de ${mLab(MES)}`, money(cur.gas), '', ''],
+    [`Resultado de ${mLab(MES)}`, money(cur.res), cur.res<0?'neg':'ok', cur.res<0?'Se gastó más de lo que entró':'Entró más de lo que se gastó']
+  ].map(([l,v,c,s])=>`<div class="box kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div>${s?`<div class="sub">${s}</div>`:''}</div>`).join('');
+  $('bt').innerHTML = `<thead><tr><th>Mes</th><th class="num">Ingresos</th><th class="num">Gastos</th><th class="num">Resultado</th><th class="num">Saldo acumulado</th><th>Ingresos vs gastos</th></tr></thead><tbody>${
+    ms.slice().reverse().map(x=>`<tr><td><b>${mLab(x.m)}</b></td><td class="num">${money(x.ing)}</td><td class="num">${money(x.gas)}</td><td class="num ${x.res<0?'neg':'ok'}">${money(x.res)}</td><td class="num ${x.acc<0?'neg':''}">${money(x.acc)}</td><td><div class="mb"><i class="in" style="width:${x.ing/mx*100}%"></i><i class="out" style="width:${x.gas/mx*100}%"></i></div></td></tr>`).join('')
+  }</tbody><tfoot><tr><td>Total</td><td class="num">${money(tIng)}</td><td class="num">${money(tGas)}</td><td class="num ${acc<0?'neg':'ok'}">${money(acc)}</td><td class="num">${money(acc)}</td><td></td></tr></tfoot>`;
+
+  $('cq').value = S.cfg.cuota || ''; $('ci').value = S.cfg.inicio;
+  $('cuotaTxt').innerHTML = S.cfg.cuota ? `<div class="big" style="font-size:34px">${money(S.cfg.cuota)}</div><div class="sub">por mes y por lote, desde ${mLab(S.cfg.inicio)}</div>` : '<p class="empty">La tesorería todavía no cargó la cuota.</p>';
+  if (U && U.lote) $('mine').innerHTML = `<p class="sub">Lote ${U.lote}${vec(U.lote) ? ' · '+esc(vec(U.lote)) : ''}</p>${lotCaja(U.lote) || '<p class="empty">Tu lote no tiene pagos registrados.</p>'}`;
+
+  if (!isAdmin()) return;
+  if (!S.cfg.cuota) { $('st').innerHTML = '<tbody><tr><td class="empty">Cargá la cuota mensual para calcular los saldos de cada lote.</td></tr></tbody>'; return; }
+  let rows = Object.keys(S.lotes).map(Number).filter(n=>S.lotes[n].st==='si' || S.pagos.some(p=>p.lote===n)).map(n=>({n, ...cuentaLote(n)}));
+  if ($('sd').checked) rows = rows.filter(r=>r.saldo<0);
+  rows.sort((a,b)=>a.saldo-b.saldo || a.n-b.n);
+  const deuda = rows.filter(r=>r.saldo<0).reduce((a,r)=>a-r.saldo,0);
+  $('st').innerHTML = rows.length ? `<thead><tr><th>Lote</th><th>Vecinos</th><th class="num">Pagado</th><th>Meses sin pagar</th><th class="num">Saldo</th></tr></thead><tbody>${
+    rows.map(r=>`<tr><td>${r.n}</td><td>${esc(vec(r.n))||'<span class="sub">sin cargar</span>'}</td><td class="num">${money(r.pagado)}</td><td>${r.adeuda.length ? r.adeuda.length+' ('+r.adeuda.slice(0,3).map(mLab).join(', ')+(r.adeuda.length>3?'…':'')+')' : '—'}</td><td class="num ${r.saldo<0?'neg':'ok'}"><b>${r.saldo<0?'Debe '+money(-r.saldo):r.saldo>0?'A favor '+money(r.saldo):'Al día'}</b></td></tr>`).join('')
+  }</tbody><tfoot><tr><td colspan="4">${rows.filter(r=>r.saldo<0).length} lotes con deuda</td><td class="num neg">${money(deuda)}</td></tr></tfoot>` : '<tbody><tr><td class="empty">Nadie debe. ¡Todos al día!</td></tr></tbody>';
+}
+$('sd').addEventListener('change', renderBalance);
+$('cq').addEventListener('change', async () => { if (await act('cfg_save', { cuota:+$('cq').value||0 }, $('cmsg'))) { $('cmsg').textContent = 'Cuota guardada.'; if (!$('pa').value) $('pa').value = S.cfg.cuota||''; } });
+$('ci').addEventListener('change', async () => { if (isM($('ci').value) && await act('cfg_save', { inicio:$('ci').value }, $('cmsg'))) $('cmsg').textContent = 'Mes de inicio guardado.'; });
+$('kb').onclick = async () => {
+  $('kb').disabled = true;
+  try { await call('clave', { actual:$('k1').value, nueva:$('k2').value }); $('kmsg').textContent = 'Clave cambiada.'; $('k1').value = ''; $('k2').value = ''; }
+  catch(e){ $('kmsg').textContent = e.message; }
+  finally { $('kb').disabled = false; }
+};
+
+function refresh(){ drawMap(); stats(); showDet(); renderPagos(); renderGastos(); renderBalance(); }
+
+/* ===== Pestañas ===== */
+const VIEWS = ['plano','pagos','gastos','balance'];
+function go(v){
+  if (!VIEWS.includes(v) || (!isAdmin() && (v==='pagos' || v==='gastos'))) v = 'plano';
+  VIEWS.forEach(x => $('v-'+x).hidden = x!==v);
+  $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.v===v));
+  try { if (location.hash !== '#'+v) history.replaceState(null,'','#'+v); } catch(e){}
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
+addEventListener('hashchange', () => go(location.hash.slice(1)));
+
+/* ===== Ingreso ===== */
+$('mini').innerHTML = range(1,36).map(i=>`<i class="${[2,5,6,9,13,14,17,22,25,30,33].includes(i)?'s':[3,11,19,27].includes(i)?'n':''}"></i>`).join('');
+function enter(){
+  $('login').style.display = 'none'; $('app').style.display = 'block';
+  $('demo').hidden = MODE !== 'local';
+  $('who').textContent = isAdmin() ? `${U.name} · tesorería` : `${U.name} · consulta`;
+  $('who').classList.toggle('adm', isAdmin());
+  document.querySelectorAll('[data-adm]').forEach(el => el.hidden = !isAdmin() || (el.hasAttribute('data-api') && MODE!=='api'));
+  document.querySelectorAll('[data-con]').forEach(el => el.hidden = isAdmin());
+  if (!isAdmin() && U.lote) sel = U.lote;
+  resetPF(); refresh(); go(location.hash.slice(1));
+}
+async function loadState(){ S = await call('state'); }
+$('lf').addEventListener('submit', async e => {
+  e.preventDefault(); $('lb').disabled = true; $('lerr').textContent = '';
+  try { U = (await call('login', { u:$('u').value.trim(), p:$('p').value })).user; await loadState(); enter(); }
+  catch(err){ $('lerr').textContent = err.message; $('p').value = ''; $('p').focus(); }
+  finally { $('lb').disabled = false; }
+});
+$('out').onclick = async () => { try { await call('logout'); } catch(e){} location.hash = ''; location.reload(); };
+
+(async () => {
+  try {
+    const r = await fetch('api.php?a=me', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Req':'1'}, body:'{}' });
+    if (!(r.headers.get('content-type')||'').includes('json')) throw 0;
+    const j = await r.json();
+    MODE = 'api';
+    if (!r.ok) { $('lerr').textContent = j.error || 'El servidor tiene un problema de configuración.'; return; }
+    if (j.user) { U = j.user; await loadState(); enter(); }
+  } catch(e) {
+    MODE = 'local';
+    const j = Local.call('me', {});
+    if (j.user) { U = j.user; S = Local.call('state', {}); enter(); }
+  }
+})();
+}
+</script>
+</body>
+</html>
