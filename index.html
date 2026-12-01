@@ -277,8 +277,23 @@ tfoot td{font-weight:900;border-bottom:0;border-top:2px solid var(--line)}
     </div>
     <div class="box" data-adm data-api id="mailbox">
       <div class="hd"><h2>Recordatorios por correo</h2><span class="sub">Solo a lotes que aportan, deben meses y tienen correo cargado</span></div>
+      <div class="acct" style="margin-top:6px">
+        <b>Cuenta de Gmail que envía los correos</b> <span id="gst" class="sub"></span>
+        <div class="mailgrid">
+          <div><label for="gu">Dirección de Gmail</label><input id="gu" type="email" placeholder="tesoreria.paracao@gmail.com" autocomplete="off"></div>
+          <div><label for="gp">Contraseña de aplicación (16 letras)</label><input id="gp" type="password" autocomplete="new-password" placeholder="xxxx xxxx xxxx xxxx"></div>
+        </div>
+        <div class="row" style="max-width:520px"><button type="button" id="gb">Guardar Gmail</button><button type="button" id="gq">Quitar</button></div>
+        <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">¿Cómo saco la contraseña de aplicación?</summary>
+          <ol class="sub" style="margin:8px 0 0;padding-left:20px">
+            <li>Entrá al Gmail de la tesorería y activá la <b>Verificación en dos pasos</b> (Cuenta de Google → Seguridad).</li>
+            <li>Abrí <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.</li>
+            <li>Escribí un nombre, por ejemplo "Sereno", y tocá <b>Crear</b>.</li>
+            <li>Copiá las 16 letras que aparecen y pegalas acá arriba. Gmail permite hasta 500 correos por día.</li>
+          </ol>
+        </details>
+      </div>
       <div class="mailgrid">
-        <div><label for="mr">Remitente</label><input id="mr" type="email"></div>
         <div><label for="md">Envío automático</label><select id="md"><option value="0">Desactivado</option></select></div>
         <div><label class="chk" for="mp" style="margin-top:42px"><input id="mp" type="checkbox"> Avisar al vecino cuando se registra su pago</label></div>
       </div>
@@ -712,7 +727,9 @@ $('md').innerHTML += range(1,28).map(i=>`<option value="${i}">El día ${i} de ca
 let R = { deudores:[], envios:[] };
 async function loadMail(){
   if (!isAdmin() || MODE !== 'api') return;
-  $('mr').value = S.cfg.remitente || ''; $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago;
+  $('gu').value = S.cfg.gmail_usuario || ''; $('gp').value = ''; $('gp').placeholder = S.cfg.gmail_ok ? 'guardada ✓ (dejá vacío para no cambiarla)' : 'xxxx xxxx xxxx xxxx';
+  $('gst').innerHTML = S.cfg.gmail_ok ? `<span class="ok">· configurada</span>` : `<span class="neg">· sin configurar: los correos no van a salir</span>`;
+  $('md').value = String(S.cfg.dia_auto || 0); $('mp').checked = !!S.cfg.aviso_pago;
   try { R = await call('recordatorios'); } catch(e){ $('rsum').textContent = e.message; return; }
   const con = R.deudores.filter(d=>d.email), sin = R.deudores.filter(d=>!d.email);
   $('rsum').innerHTML = !S.cfg.cuota ? 'Primero cargá la cuota mensual.' :
@@ -739,7 +756,14 @@ $('rs').onclick = async () => {
   await loadMail();
 };
 $('ms').onclick = async () => {
-  if (await act('correo_cfg', { remitente:$('mr').value.trim(), dia_auto:+$('md').value, aviso_pago:$('mp').checked }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
+  if (await act('correo_cfg', { dia_auto:+$('md').value, aviso_pago:$('mp').checked }, $('mm'), $('ms'))) { $('mm').textContent = 'Configuración guardada.'; loadMail(); }
+};
+$('gb').onclick = async () => {
+  if (await act('gmail_cfg', { usuario:$('gu').value.trim(), clave:$('gp').value }, $('mm'), $('gb'))) { $('mm').textContent = 'Gmail guardado. Probá con "Enviar correo de prueba".'; loadMail(); }
+};
+$('gq').onclick = async () => {
+  if (!$('gq').classList.contains('warn')) { $('gq').classList.add('warn'); $('gq').textContent = '¿Seguro? Tocá de nuevo'; return; }
+  if (await act('gmail_cfg', { usuario:'' }, $('mm'), $('gq'))) { $('mm').textContent = 'Se quitó la cuenta de Gmail.'; $('gq').classList.remove('warn'); $('gq').textContent = 'Quitar'; loadMail(); }
 };
 $('mtb').onclick = async () => {
   $('mtb').disabled = true;

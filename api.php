@@ -150,15 +150,62 @@ function nombreMes(string $m): string { $n = ['enero','febrero','marzo','abril',
 function saludo(string $vecinos): string { $p = trim(explode("\n", trim($vecinos))[0]); return $p !== '' ? $p : 'vecino/a'; }
 function urlSitio(): string { return cfgGet('url', ''); }
 
-function enviarCorreo(string $to, string $asunto, string $texto, string $tipo, int $lote = 0): bool {
-    if (!esCorreo($to)) return false;
-    $from = remitente();
-    $h = 'From: =?UTF-8?B?' . base64_encode('Tesorería Altos del Paracao') . "?= <$from>\r\n"
-       . "Reply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n";
+/* ---- Gmail: la contraseña de aplicación se guarda cifrada con una clave derivada de config.php ---- */
+function claveCifrado(): string { return hash('sha256', 'sereno|' . (defined('DB_PASS') ? DB_PASS : '') . '|' . (defined('DB_NAME') ? DB_NAME : '') . '|' . __DIR__, true); }
+function cifrar(string $t): string { $iv = random_bytes(12); $c = openssl_encrypt($t, 'aes-256-gcm', claveCifrado(), OPENSSL_RAW_DATA, $iv, $tag); return base64_encode($iv . $tag . $c); }
+function descifrar(string $b): string { $r = base64_decode($b, true); if ($r === false || strlen($r) < 29) return ''; $p = openssl_decrypt(substr($r, 28), 'aes-256-gcm', claveCifrado(), OPENSSL_RAW_DATA, substr($r, 0, 12), substr($r, 12, 16)); return $p === false ? '' : $p; }
+function gmailUsuario(): string { $u = cfgGet('gmail_usuario'); return esCorreo($u) ? $u : ''; }
+function gmailClave(): string { $c = cfgGet('gmail_clave'); return $c === '' ? '' : descifrar($c); }
+
+/* Cliente SMTP mínimo (Gmail: SSL 465, con respaldo STARTTLS 587). Devuelve '' si salió bien o el error. */
+function smtpEnviar(string $user, string $pass, string $to, string $mensaje): string {
+    $host = defined('SMTP_HOST') ? SMTP_HOST : 'smtp.gmail.com';
+    $intentos = defined('SMTP_PORT') ? [[defined('SMTP_MODO') ? SMTP_MODO : 'ssl', SMTP_PORT]] : [['ssl', 465], ['tls', 587]];
+    $err = 'No se pudo conectar con el servidor de correo.';
+    foreach ($intentos as [$modo, $port]) {
+        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host]]);
+        $fp = @stream_socket_client(($modo === 'ssl' ? 'ssl://' : 'tcp://') . "$host:$port", $en, $es, 15, STREAM_CLIENT_CONNECT, $ctx);
+        if (!$fp) { $err = "No se pudo conectar a $host:$port."; continue; }
+        stream_set_timeout($fp, 20);
+        $leer = function () use ($fp): string { $r = ''; while (($l = fgets($fp, 1024)) !== false) { $r .= $l; if (strlen($l) < 4 || $l[3] === ' ') break; } return $r; };
+        $cmd = function (string $c, string $espera) use ($fp, $leer): bool { if ($c !== '') fwrite($fp, $c . "\r\n"); $r = $leer(); return strncmp($r, $espera, 3) === 0; };
+        $paso = 'saludo';
+        $ok = $cmd('', '220');
+        if ($ok) { $paso = 'EHLO'; $ok = $cmd('EHLO sereno.local', '250'); }
+        if ($ok && $modo === 'tls') {
+            $paso = 'STARTTLS'; $ok = $cmd('STARTTLS', '220') && stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT) && $cmd('EHLO sereno.local', '250');
+        }
+        if ($ok) { $paso = 'usuario o contraseña de aplicación de Gmail'; $ok = $cmd('AUTH LOGIN', '334') && $cmd(base64_encode($user), '334') && $cmd(base64_encode($pass), '235'); }
+        if ($ok) { $paso = 'remitente'; $ok = $cmd("MAIL FROM:<$user>", '250'); }
+        if ($ok) { $paso = 'destinatario'; $ok = $cmd("RCPT TO:<$to>", '250'); }
+        if ($ok) { $paso = 'envío'; $ok = $cmd('DATA', '354') && $cmd(preg_replace('/^\./m', '..', $mensaje) . "\r\n.", '250'); }
+        @fwrite($fp, "QUIT\r\n"); fclose($fp);
+        return $ok ? '' : "Falló en el paso: $paso.";
+    }
+    return $err;
+}
+
+function enviarCorreo(string $to, string $asunto, string $texto, string $tipo, int $lote = 0, ?string &$error = null): bool {
+    if (!esCorreo($to)) { $error = 'Correo no válido.'; return false; }
     $texto .= "\n\n--\nTesorería Altos del Paracao\n" . (urlSitio() ? urlSitio() . "\n" : '');
-    $ok = @mail($to, mb_encode_mimeheader($asunto, 'UTF-8', 'B'), $texto, $h, '-f' . $from);
+    $nombre = '=?UTF-8?B?' . base64_encode('Tesorería Altos del Paracao') . '?=';
+    $asuntoEnc = mb_encode_mimeheader($asunto, 'UTF-8', 'B');
+    $gu = gmailUsuario(); $gp = $gu ? gmailClave() : '';
+    if ($gu && $gp) {
+        $host = preg_replace('/[^a-z0-9.-]/i', '', substr(strrchr($gu, '@'), 1));
+        $msg = "Date: " . date('r') . "\r\nFrom: $nombre <$gu>\r\nTo: <$to>\r\nReply-To: $gu\r\nSubject: $asuntoEnc\r\n"
+             . "Message-ID: <" . uid() . "@$host>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+             . rtrim(chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $texto))), 76, "\r\n"));
+        $error = smtpEnviar($gu, $gp, $to, $msg);
+        $ok = $error === '';
+    } else {
+        $from = remitente();
+        $h = "From: $nombre <$from>\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n";
+        $ok = @mail($to, $asuntoEnc, $texto, $h, '-f' . $from);
+        $error = $ok ? '' : 'El hosting no pudo enviar el correo (configurá Gmail).';
+    }
     db()->prepare('INSERT INTO envios (id, fecha, lote, email, tipo, ok, detalle) VALUES (?,?,?,?,?,?,?)')
-        ->execute([uid(), ahora(), $lote ?: null, $to, $tipo, $ok ? 1 : 0, mb_substr($asunto, 0, 255)]);
+        ->execute([uid(), ahora(), $lote ?: null, $to, $tipo, $ok ? 1 : 0, mb_substr($ok ? $asunto : $error, 0, 255)]);
     return $ok;
 }
 
@@ -229,7 +276,7 @@ function estado(array $u): array {
         if ($r['k'] === 'cuota') $cfg['cuota'] = (float)$r['v'];
         if ($r['k'] === 'inicio' && esMes($r['v'])) $cfg['inicio'] = $r['v'];
     }
-    if ($u['rol'] === 'admin') $cfg += ['remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto')];
+    if ($u['rol'] === 'admin') $cfg += ['gmail_usuario' => gmailUsuario(), 'gmail_ok' => gmailUsuario() !== '' && cfgGet('gmail_clave') !== '', 'remitente' => remitente(), 'dia_auto' => (int)cfgGet('dia_auto', '0'), 'aviso_pago' => cfgGet('aviso_pago', '1') === '1', 'ultimo_auto' => cfgGet('ultimo_auto')];
     return ['lotes' => $lotes, 'pagos' => $pagos, 'gastos' => $gastos, 'cfg' => $cfg];
 }
 
@@ -420,8 +467,22 @@ switch ($a) {
         soloAdmin();
         $to = trim((string)($in['to'] ?? ''));
         if (!esCorreo($to)) fail('Poné un correo válido.');
-        $ok = enviarCorreo($to, 'Prueba del sistema del sereno', "Este es un correo de prueba del sistema del sereno de Altos del Paracao.\nSi lo recibiste, los recordatorios funcionan.", 'prueba');
-        out(['ok' => $ok, 'msg' => $ok ? "Correo de prueba enviado a $to. Revisá la bandeja (y spam)." : 'El servidor no pudo enviar el correo.']);
+        $e = '';
+        $ok = enviarCorreo($to, 'Prueba del sistema del sereno', "Este es un correo de prueba del sistema del sereno de Altos del Paracao.\nSi lo recibiste, los recordatorios funcionan.", 'prueba', 0, $e);
+        out(['ok' => $ok, 'msg' => $ok ? "Correo de prueba enviado a $to. Revisá la bandeja (y spam)." : "No se pudo enviar. $e"]);
+
+    case 'gmail_cfg':
+        soloAdmin();
+        $gu = trim((string)($in['usuario'] ?? '')); $gp = preg_replace('/\s+/', '', (string)($in['clave'] ?? ''));
+        if ($gu === '') { cfgSet('gmail_usuario', ''); cfgSet('gmail_clave', ''); registrar('gmail', 'Quitó la cuenta de Gmail'); out(estado(yo())); }
+        if (!esCorreo($gu)) fail('El correo de Gmail no es válido.');
+        if ($gp !== '' && !preg_match('/^[a-zA-Z]{16}$/', $gp)) fail('La contraseña de aplicación son 16 letras (los espacios no importan).');
+        if ($gp === '' && cfgGet('gmail_clave') === '') fail('Falta la contraseña de aplicación.');
+        if (!function_exists('openssl_encrypt')) fail('El servidor no tiene OpenSSL.', 500);
+        cfgSet('gmail_usuario', $gu);
+        if ($gp !== '') cfgSet('gmail_clave', cifrar($gp));
+        registrar('gmail', "Configuró $gu");
+        out(estado(yo()));
 
     case 'recordatorios':
         soloAdmin();

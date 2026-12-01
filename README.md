@@ -59,7 +59,8 @@ hPanel → **Bases de datos** → **phpMyAdmin**. Tablas:
 - **Envío manual:** Balance y saldos → *Recordatorios por correo* → elegís los lotes y "Enviar recordatorio". Solo se avisa a lotes que aportan y deben meses; nunca dos veces el mismo día.
 - **Envío automático:** elegí el día del mes. Una tarea diaria de Hostinger (`cron.php`, 10:00) lo manda una vez por mes a los que deben y no recibieron aviso en los últimos 20 días.
 - **Aviso de pago:** cuando se registra un pago, el vecino recibe "Recibimos tu pago".
-- Remitente: `sereno@lnx.com.ar` (casilla en Hostinger). Todos los envíos quedan en "Últimos envíos".
+- **Remitente gratis con Gmail:** en *Recordatorios por correo* se carga un Gmail de la tesorería y una "contraseña de aplicación" (Cuenta de Google → Seguridad → Verificación en dos pasos → myaccount.google.com/apppasswords). La contraseña se guarda cifrada y nunca se muestra. Límite de Gmail: 500 correos por día. Sin Gmail, el sistema intenta enviar desde el hosting.
+- Todos los envíos quedan en "Últimos envíos", con el motivo si alguno falla.
 - Tarea programada en hPanel → Avanzado → Cron: `0 10 * * *` → `/usr/bin/php /home/u675372216/domains/sereno.lnx.com.ar/public_html/cron.php`.
 
 ## Pasar datos del modo de prueba a la base
